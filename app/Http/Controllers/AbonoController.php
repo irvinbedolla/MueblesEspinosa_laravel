@@ -562,7 +562,7 @@ class AbonoController extends Controller
         DB::table('clientes')
             ->where('id', $request->cliente_id)
             ->orWhere('cliente_id', $request->cliente_id)
-            ->update(['cliente_ubicacion' => $coords, 'updated_at' => now()]);
+            ->update(['ubicacion' => $coords, 'updated_at' => now()]);
 
         return response()->json(['success' => true, 'message' => 'Ubicación GPS fijada correctamente.', 'ubicacion' => $coords]);
     }

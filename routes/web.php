@@ -147,5 +147,13 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/ventas/{id}/editar', [VentaController::class, 'edit'])->name('ventas.edit');
     Route::put('/ventas/{id}', [VentaController::class, 'update'])->name('ventas.update');
     Route::get('/ventas/clientes/buscar', [VentaController::class, 'buscarClientesAjax'])->name('ventas.clientes.buscar');
+   
     
+    // Dentro de Route::middleware(['auth'])->group(function () { ...
+    Route::get('/ventas/{ventaId}/pdf-boleta-pc/{detalleId}', [VentaPdfController::class, 'boleta'])
+        ->name('ventas.pdf.boleta.pc');
+
+    Route::get('/ventas/{ventaId}/pdf-boleta-movil/{detalleId}', [VentaPdfController::class, 'ticket'])
+        ->name('ventas.pdf.boleta.movil');
+        
 });

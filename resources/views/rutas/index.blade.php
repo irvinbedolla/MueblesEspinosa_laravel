@@ -15,6 +15,8 @@
                 <p class="text-muted small m-0">
                     @if($vista === 'atrasados')
                         Mostrando <strong class="text-danger">cuentas atrasadas</strong> vencidas de días anteriores
+                    @elseif($vista === 'todos_dia')
+                        Mostrando <strong>todas las cuentas pendientes</strong> activas {{ ($diaFiltro ?? 'Todos') !== 'Todos' ? "del día {$diaFiltro}" : '' }}
                     @elseif($fechaSeleccionada === date('Y-m-d'))
                         Mostrando cobros programados exclusivamente para <strong>hoy</strong>
                     @else
@@ -49,10 +51,10 @@
             </div>
 
             @if($esAdmin)
-                <div class="col-12 col-md-3">
+                <div class="col-12 col-md-2">
                     <label class="form-label small fw-bold text-muted mb-1">Cobrador Asignado</label>
                     <select name="cobrador_id" class="form-select border-2" onchange="this.form.submit()">
-                        <option value="todos" {{ $cobradorId === 'todos' ? 'selected' : '' }}>👥 Todos los Cobradores</option>
+                        <option value="todos" {{ $cobradorId === 'todos' ? 'selected' : '' }}>👥 Todos</option>
                         @foreach($cobradores as $c)
                             <option value="{{ $c->id }}" {{ $cobradorId == $c->id ? 'selected' : '' }}>
                                 👤 {{ strtoupper($c->username) }}
@@ -61,6 +63,20 @@
                     </select>
                 </div>
             @endif
+
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-bold text-muted mb-1">Día de Pago</label>
+                <select name="dia" class="form-select border-2" onchange="this.form.submit()">
+                    <option value="Todos" {{ ($diaFiltro ?? 'Todos') === 'Todos' ? 'selected' : '' }}>Todos los Días</option>
+                    <option value="Lunes" {{ ($diaFiltro ?? '') === 'Lunes' ? 'selected' : '' }}>Lunes</option>
+                    <option value="Martes" {{ ($diaFiltro ?? '') === 'Martes' ? 'selected' : '' }}>Martes</option>
+                    <option value="Miercoles" {{ ($diaFiltro ?? '') === 'Miercoles' ? 'selected' : '' }}>Miércoles</option>
+                    <option value="Jueves" {{ ($diaFiltro ?? '') === 'Jueves' ? 'selected' : '' }}>Jueves</option>
+                    <option value="Viernes" {{ ($diaFiltro ?? '') === 'Viernes' ? 'selected' : '' }}>Viernes</option>
+                    <option value="Sabado" {{ ($diaFiltro ?? '') === 'Sabado' ? 'selected' : '' }}>Sábado</option>
+                    <option value="Domingo" {{ ($diaFiltro ?? '') === 'Domingo' ? 'selected' : '' }}>Domingo</option>
+                </select>
+            </div>
 
             <div class="col-6 col-md-2">
                 <label class="form-label small fw-bold text-muted mb-1">Fecha de Visita</label>
@@ -80,11 +96,11 @@
                 </select>
             </div>
 
-            <div class="col-12 col-md-2 d-flex gap-1">
-                <button type="submit" class="btn btn-primary w-100 rounded-3 fw-bold">
-                    <i class="bi bi-filter me-1"></i> Filtrar
+            <div class="col-6 col-md-1 d-flex gap-1">
+                <button type="submit" class="btn btn-primary w-100 rounded-3 fw-bold" title="Filtrar">
+                    <i class="bi bi-filter"></i>
                 </button>
-                @if(!empty($coloniaFiltro) || !empty($buscar))
+                @if(!empty($coloniaFiltro) || !empty($buscar) || ($diaFiltro ?? 'Todos') !== 'Todos')
                     <a href="{{ route('rutas.index', ['vista' => $vista, 'fecha' => $fechaSeleccionada, 'cobrador_id' => $cobradorId]) }}"
                        class="btn btn-light border rounded-3" title="Limpiar todos los filtros">
                         <i class="bi bi-x-lg"></i>
@@ -94,13 +110,13 @@
         </form>
     </div>
 
-    <!-- SELECTOR RÁPIDO: ATRASADOS + PRÓXIMOS 7 DÍAS -->
+    <!-- SELECTOR RÁPIDO: ATRASADOS + PRÓXIMOS 7 DÍAS + TODAS -->
     <div class="d-flex gap-2 overflow-auto pb-2 mb-3">
         <!-- Pestaña Atrasados -->
         @php
             $esAtrasadosActivo = ($vista === 'atrasados');
         @endphp
-        <a href="{{ route('rutas.index', ['vista' => 'atrasados', 'cobrador_id' => $cobradorId, 'buscar' => $buscar]) }}"
+        <a href="{{ route('rutas.index', ['vista' => 'atrasados', 'cobrador_id' => $cobradorId, 'dia' => $diaFiltro ?? 'Todos', 'buscar' => $buscar]) }}"
            class="btn {{ $esAtrasadosActivo ? 'btn-danger shadow-sm' : 'btn-white bg-white border border-danger text-danger' }} rounded-4 px-3 py-2 text-nowrap d-flex align-items-center gap-2">
             <i class="bi bi-exclamation-circle-fill"></i>
             <span class="fw-bold">Atrasados</span>
@@ -110,6 +126,7 @@
         </a>
 
         <!-- Pestañas Hoy, Mañana y siguientes días -->
+        <!-- Pestañas de próximos 7 días con fecha exacta (Mar 15, Mié 16, etc.) -->
         @php
             $diasNombres = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
         @endphp
@@ -119,9 +136,9 @@
                 $fechaStr  = $fechaIter->format('Y-m-d');
                 $esActivo  = ($vista === 'agenda' && $fechaSeleccionada === $fechaStr);
                 $conteo    = $agendaSemanal[$fechaStr] ?? 0;
-                $etiqueta  = ($i === 0) ? 'Hoy' : (($i === 1) ? 'Mañana' : $diasNombres[$fechaIter->dayOfWeek] . ' ' . $fechaIter->format('d'));
+                $etiqueta  = $diasNombres[$fechaIter->dayOfWeek] . ' ' . $fechaIter->format('d');
             @endphp
-            <a href="{{ route('rutas.index', ['vista' => 'agenda', 'fecha' => $fechaStr, 'cobrador_id' => $cobradorId, 'buscar' => $buscar]) }}"
+            <a href="{{ route('rutas.index', ['vista' => 'agenda', 'fecha' => $fechaStr, 'cobrador_id' => $cobradorId, 'dia' => $diaFiltro ?? 'Todos', 'buscar' => $buscar]) }}"
                class="btn {{ $esActivo ? 'btn-primary shadow-sm' : 'btn-white bg-white border text-dark' }} rounded-4 px-3 py-2 text-nowrap d-flex align-items-center gap-2">
                 <span class="fw-bold">{{ $etiqueta }}</span>
                 <span class="badge {{ $esActivo ? 'bg-white text-primary' : 'bg-secondary bg-opacity-10 text-dark' }} rounded-pill">
@@ -129,6 +146,13 @@
                 </span>
             </a>
         @endfor
+
+        <!-- Pestaña Todas las Pendientes (equivale a tipo=1 del sistema legacy) -->
+        <a href="{{ route('rutas.index', ['vista' => 'todos_dia', 'cobrador_id' => $cobradorId, 'dia' => $diaFiltro ?? 'Todos', 'buscar' => $buscar]) }}"
+           class="btn {{ $vista === 'todos_dia' ? 'btn-dark shadow-sm' : 'btn-white bg-white border text-dark' }} rounded-4 px-3 py-2 text-nowrap d-flex align-items-center gap-2">
+            <i class="bi bi-list-ul"></i>
+            <span class="fw-bold">Todas</span>
+        </a>
     </div>
 
     <!-- RESUMEN DE LA RUTA DEL DÍA (ACTUALIZA EN VIVO AL FILTRAR) -->
@@ -183,7 +207,7 @@
                 $folioMostrar = $cta->venta_id_legacy ?? $cta->folio ?? 'S/F';
                 $atraso = (int) $cta->dias_atraso;
                 $textoBusqueda = mb_strtolower(
-                    trim(($cta->cliente_nombre ?? '') . ' ' . $folioMostrar . ' ' . ($cta->folio ?? '') . ' ' . ($cta->calle ?? '') . ' ' . ($cta->colonia ?? '') . ' ' . ($cta->cliente_telefono ?? '')),
+                    trim(($cta->cliente_nombre ?? '') . ' ' . $folioMostrar . ' ' . ($cta->folio ?? '') . ' ' . ($cta->calle ?? '') . ' ' . ($cta->colonia ?? '') . ' ' . ($cta->cliente_telefono ?? '') . ' ' . ($cta->dia_semana ?? '')),
                     'UTF-8'
                 );
             @endphp
@@ -211,6 +235,12 @@
                                 @else
                                     <span class="badge bg-info bg-opacity-10 text-info border border-info rounded-pill">
                                         Agendado
+                                    </span>
+                                @endif
+
+                                @if(!empty($cta->dia_semana))
+                                    <span class="badge bg-secondary bg-opacity-10 text-dark border rounded-pill">
+                                        <i class="bi bi-calendar2-day me-1"></i>{{ $cta->dia_semana }}
                                     </span>
                                 @endif
                             </div>

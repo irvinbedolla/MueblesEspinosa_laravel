@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\Articulo;
 use App\Models\InventarioStock;
 use Illuminate\Support\Facades\Schema;
+use App\Models\VentaPdfController;
 
 class VentaController extends Controller
 {
@@ -1378,7 +1379,7 @@ public function cambiarEstatusStatus(Request $request, $id)
             $venta->tipo_venta        = $request->tipo_venta;
             $venta->fecha_venta       = $fechaVenta;
             $venta->forma_pago        = $request->forma_pago ?? 'Efectivo';
-            $venta->subtotal          = max(0, $nuevoTotal - $nuevoAnticipo);
+            $venta->subtotal          = $nuevoTotal;
             $venta->total             = $nuevoTotal;
             $venta->anticipo          = $nuevoAnticipo;
             $venta->saldo_restante    = $nuevoSaldo;

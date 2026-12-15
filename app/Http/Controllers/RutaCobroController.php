@@ -15,14 +15,15 @@ use Illuminate\Support\Str;
 
 class RutaCobroController extends Controller
 {
+
     /**
-     * Expresión SQL unificada para la fecha de cobro:
-     * Prioriza fecha_proximo_pago y usa fecha_final_pago como respaldo (igual que Gestión de Abonos).
+     * Expresión SQL alineada con el sistema legacy:
+     * Prioriza fecha_final_pago (venta_pagof en legacy) y usa fecha_proximo_pago como respaldo.
      */
     private function getFechaCobroSql(string $alias = 'v'): string
     {
         $prefix = $alias !== '' ? "{$alias}." : '';
-        return "DATE(COALESCE(NULLIF({$prefix}fecha_proximo_pago, '0000-00-00'), NULLIF({$prefix}fecha_final_pago, '0000-00-00')))";
+        return "DATE(COALESCE(NULLIF({$prefix}fecha_final_pago, '0000-00-00'), NULLIF({$prefix}fecha_proximo_pago, '0000-00-00')))";
     }
 
     public function index(Request $request)
@@ -31,13 +32,14 @@ class RutaCobroController extends Controller
         $esAdmin = $user->isAdmin();
         $hoy = date('Y-m-d');
 
-        // 'agenda' = fechas específicas (Hoy, Mañana, etc.) | 'atrasados' = cuentas vencidas (< hoy)
+        // 'agenda' = fecha exacta (tipo=2 en legacy) | 'atrasados' = vencidas (< hoy) | 'todos_dia' = todas las pendientes sin filtro de fecha (tipo=1 en legacy)
         $vista = $request->input('vista', 'agenda');
         $fechaSeleccionada = $request->input('fecha', $hoy);
+        $diaFiltro = $request->input('dia', 'Todos');
         $coloniaFiltro = $request->input('colonia', '');
         $buscar = trim($request->input('buscar', ''));
 
-        // Control estricto de acceso por rol
+        // Control estricto de acceso por rol (igual a tipo_seccion != 0 en legacy)
         if ($esAdmin) {
             $cobradorId = $request->input('cobrador_id', 'todos');
             $cobradores = DB::table('users')
@@ -53,7 +55,7 @@ class RutaCobroController extends Controller
         $fechaCobroV = $this->getFechaCobroSql('v');
         $fechaCobroSinAlias = $this->getFechaCobroSql('');
 
-        // Consulta base de cuentas activas con saldo (leftJoin para no perder ventas migradas)
+        // Consulta base alineada con abono_cliente1.php (status = 'Pendiente' y saldo_restante != 0)
         $query = DB::table('ventas as v')
             ->select(
                 'v.id',
@@ -64,6 +66,7 @@ class RutaCobroController extends Controller
                 'v.pago_cuota',
                 'v.frecuencia_nombre',
                 'v.frecuencia_dias',
+                'v.dia_semana',
                 DB::raw("{$fechaCobroV} as fecha_proximo_pago"),
                 'v.nota_cobranza',
                 'v.cobrador_id',
@@ -80,12 +83,22 @@ class RutaCobroController extends Controller
             ->leftJoin('clientes as c', 'v.cliente_id', '=', 'c.id')
             ->leftJoin('users as u', 'v.cobrador_id', '=', 'u.id')
             ->where('v.status', 'Pendiente')
-            ->where('v.saldo_restante', '>', 0)
-            ->whereRaw("{$fechaCobroV} IS NOT NULL");
+            ->where('v.saldo_restante', '!=', 0);
 
-        // Aplicar filtro de cobrador
+        // Filtro por cobrador
         if ($cobradorId !== 'todos') {
             $query->where('v.cobrador_id', $cobradorId);
+        }
+
+        // Filtro por Día de la Semana (equivalente a $_GET['Dia'] en legacy, tolerante a acentos)
+        if (!empty($diaFiltro) && $diaFiltro !== 'Todos') {
+            if ($diaFiltro === 'Miercoles' || $diaFiltro === 'Miércoles') {
+                $query->whereIn('v.dia_semana', ['Miercoles', 'Miércoles']);
+            } elseif ($diaFiltro === 'Sabado' || $diaFiltro === 'Sábado') {
+                $query->whereIn('v.dia_semana', ['Sabado', 'Sábado']);
+            } else {
+                $query->where('v.dia_semana', $diaFiltro);
+            }
         }
 
         // Filtro de búsqueda por cliente, folio o calle
@@ -98,17 +111,20 @@ class RutaCobroController extends Controller
             });
         }
 
-        // Separación estricta: Atrasados (< hoy) vs Fecha exacta (= fechaSeleccionada)
+        // Filtro por vista:
+        // - 'todos_dia': equivale a $tipo_abono == 1 (todas las pendientes, filtrables por Día y Cobrador)
+        // - 'atrasados': cuentas vencidas anteriores a hoy
+        // - 'agenda': equivale a $tipo_abono == 2 (fecha exacta = fechaSeleccionada)
         if ($vista === 'atrasados') {
-            $query->whereRaw("{$fechaCobroV} < ?", [$hoy]);
-        } else {
+            $query->whereRaw("{$fechaCobroV} IS NOT NULL")
+                  ->whereRaw("{$fechaCobroV} < ?", [$hoy]);
+        } elseif ($vista === 'agenda') {
             $query->whereRaw("{$fechaCobroV} = ?", [$fechaSeleccionada]);
         }
 
-        // Obtener colonias disponibles antes de filtrar por colonia para no vaciar el select
+        // Obtener colonias disponibles antes de filtrar por colonia
         $colonias = (clone $query)->pluck('colonia')->filter()->unique()->sort()->values();
 
-        // Filtro opcional por colonia
         if (!empty($coloniaFiltro)) {
             $query->where('c.colonia', $coloniaFiltro);
         }
@@ -117,10 +133,10 @@ class RutaCobroController extends Controller
                          ->orderByRaw("{$fechaCobroV} asc")
                          ->get();
 
-        // Contador total de atrasados (< hoy) para la pestaña roja
+        // Contador total de atrasados (< hoy)
         $atrasadosQuery = DB::table('ventas')
             ->where('status', 'Pendiente')
-            ->where('saldo_restante', '>', 0)
+            ->where('saldo_restante', '!=', 0)
             ->whereRaw("{$fechaCobroSinAlias} IS NOT NULL")
             ->whereRaw("{$fechaCobroSinAlias} < ?", [$hoy]);
 
@@ -134,7 +150,7 @@ class RutaCobroController extends Controller
         $agendaQuery = DB::table('ventas')
             ->select(DB::raw("{$fechaCobroSinAlias} as fecha_dia"), DB::raw('COUNT(*) as total_cuentas'))
             ->where('status', 'Pendiente')
-            ->where('saldo_restante', '>', 0)
+            ->where('saldo_restante', '!=', 0)
             ->whereRaw("{$fechaCobroSinAlias} BETWEEN ? AND ?", [$hoy, $fechaFinSemana]);
 
         if ($cobradorId !== 'todos') {
@@ -155,6 +171,7 @@ class RutaCobroController extends Controller
             'esAdmin',
             'colonias',
             'coloniaFiltro',
+            'diaFiltro',
             'buscar'
         ));
     }

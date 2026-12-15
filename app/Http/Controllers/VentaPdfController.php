@@ -29,7 +29,7 @@ class VentaPdfController extends Controller
             ->where(function ($q) use ($id) {
                 $q->where('id', $id)
                   ->orWhere('folio', $id);
-                if (Schema::hasColumn('ventas', 'venta_id_legacy')) {
+                if (Schema::hasColumn('ventas', 'folio')) {
                     $q->orWhere('venta_id_legacy', $id);
                 }
             })
@@ -476,5 +476,68 @@ class VentaPdfController extends Controller
         $pdf->MultiCell($anchoUtil, 3.6, $this->txt($textoFinal), 0, 'J');
 
         return response($pdf->Output('S'), 200)->header('Content-Type', 'application/pdf');
+    }
+
+    /**
+     * Ruta para botón PC en Desglose Técnico: Genera Boleta de Cobro / Pagaré (105mm x 170mm)
+     */
+    public function BoletaPc($ventaId, $detalleId)
+    {
+        // 1. Buscar la venta por UUID, folio o venta_id_legacy
+        $venta = DB::table('ventas')
+            ->where(function ($q) use ($ventaId) {
+                $q->where('id', $ventaId)
+                  ->orWhere('folio', $ventaId);
+                if (Schema::hasColumn('ventas', 'venta_id_legacy')) {
+                    $q->orWhere('venta_id_legacy', $ventaId);
+                }
+            })
+            ->first();
+
+        if (!$venta) {
+            abort(404, "No se encontró la venta: {$ventaId}");
+        }
+
+        // 2. Obtener el folio o venta_id_legacy de la venta
+        $idVentaReal = (!empty($venta->folio) && (int) $venta->folio > 0)
+            ? $venta->folio
+            : (!empty($venta->venta_id_legacy) ? $venta->venta_id_legacy : $venta->id);
+
+        // 3. Consultar el detalle en venta_detalles donde la venta corresponda
+        $posiblesIdsVenta = array_values(array_unique(array_filter([
+            $venta->id,
+            (!empty($venta->folio) && (int) $venta->folio > 0) ? $venta->folio : null,
+            $venta->venta_id_legacy ?? null,
+        ])));
+
+        $detalle = DB::table('venta_detalles')
+            ->where('id', $detalleId)
+            ->whereIn('venta_id', $posiblesIdsVenta)
+            ->first();
+
+        if (!$detalle) {
+            abort(404, "No se encontró el detalle {$detalleId} para la venta {$idVentaReal}");
+        }
+        return $this->boleta($idVentaReal, $detalleId);
+    }
+
+    /**
+     * Ruta para botón Móvil en Desglose Técnico: Genera Ticket Térmico (58mm)
+     */
+    public function BoletaMovil($ventaId, $detalleId)
+    {
+        $venta = DB::table('ventas')
+            ->where('id', $ventaId)
+            ->first();
+
+        if (!$venta) {
+            abort(404, "No se encontró la venta: {$ventaId}");
+        }
+
+        $idParaTicket = (!empty($venta->folio) && (int) $venta->folio > 0)
+            ? $venta->folio
+            : ($venta->venta_id_legacy ?? $venta->id);
+
+        return $this->ticket($idParaTicket);
     }
 }
