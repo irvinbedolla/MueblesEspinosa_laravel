@@ -144,7 +144,7 @@
         <div class="col-6 col-md-4 col-lg-2"><div class="stat-box"><span class="stat-label">Descuento</span><span class="stat-value text-warning">${{ number_format($ventaDescuento, 2) }}</span></div></div>
     </div>
 
-    <!-- FORMULARIO PARA REGISTRAR ABONO O LIQUIDAR -->
+<!-- FORMULARIO PARA REGISTRAR ABONO O LIQUIDAR -->
     <form method="POST" action="{{ route('abonos.store') }}" id="formRegistrarAbono" onsubmit="return validarMontoAbono()">
         @csrf
         <input type="hidden" name="id" value="{{ $venta->id }}">
@@ -152,72 +152,97 @@
         <div class="card border-0 shadow-sm rounded-4 mb-4">
             <div class="card-body p-4">
                 @if($aux4 > 0 && $venta->status != 'Pagado')
-                    <h5 class="fw-bold text-primary mb-4"><i class="bi bi-wallet2 me-2"></i>Registrar Abono o Liquidación</h5>
-                    
-                    <div class="row g-3 mb-3">
-                        <!-- MONTO DEL ABONO -->
-                        <div class="col-md-6">
-                            <label class="form-label small fw-bold text-muted text-uppercase">Monto del Abono (Máx: ${{ number_format($aux4, 2) }})</label>
-                            <div class="input-group">
-                                <span class="input-group-text">$</span>
-                                <input type="number" name="abono" id="abono" class="form-control form-control-lg fw-bold text-dark" required step="any" placeholder="0.00" data-restante="{{ $aux4 }}">
+                    @if($abonoHoy && !auth()->user()->isAdmin())
+                        <div class="alert alert-warning border border-warning rounded-4 p-4 text-center mb-0">
+                            <i class="bi bi-lock-fill fs-2 text-warning d-block mb-2"></i>
+                            <h5 class="fw-bold text-dark mb-1">Abono del día ya registrado</h5>
+                            <p class="small text-muted mb-0">
+                                Esta cuenta ya recibió un pago de <strong>${{ number_format($ultimoAbono->a_pago ?? 0, 2) }}</strong> el día de hoy.
+                                Por seguridad no es posible registrar otro abono en la misma fecha.
+                            </p>
+                        </div>
+                    @else
+                        <h5 class="fw-bold text-primary mb-4"><i class="bi bi-wallet2 me-2"></i>Registrar Abono o Liquidación</h5>
+
+                        @if($abonoHoy && auth()->user()->isAdmin())
+                            <div class="alert alert-warning border border-warning rounded-3 p-3 mb-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                <div class="small">
+                                    <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>
+                                    <strong>Candado activo:</strong> Ya existe un abono hoy por <strong>${{ number_format($ultimoAbono->a_pago ?? 0, 2) }}</strong>.
+                                </div>
+                                <div class="form-check form-switch m-0">
+                                    <input class="form-check-input" type="checkbox" name="autorizar_segundo_abono" id="checkAutorizarSegundoAbono" value="1" onchange="toggleCandadoAdminAbono()">
+                                    <label class="form-check-label small fw-bold text-dark" for="checkAutorizarSegundoAbono">
+                                        Autorizar segundo abono hoy
+                                    </label>
+                                </div>
+                            </div>
+                        @endif
+                        
+                        <div class="row g-3 mb-3">
+                            <!-- MONTO DEL ABONO -->
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Monto del Abono (Máx: ${{ number_format($aux4, 2) }})</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">$</span>
+                                    <input type="number" name="abono" id="abono" class="form-control form-control-lg fw-bold text-dark" required step="any" placeholder="0.00" data-restante="{{ $aux4 }}">
+                                </div>
                             </div>
                         </div>
 
-                    </div>
+                        <div class="row g-3 mb-4">
+                            <!-- FECHA DEL ABONO -->
+                            <div class="col-6 col-md-3">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Fecha del Abono</label>
+                                <input type="date" name="fecha" id="fechaAbono" class="form-control" value="{{ date('Y-m-d') }}">
+                            </div>
+                            <!-- N° DE PAGO -->
+                            <div class="col-6 col-md-2">
+                                <label class="form-label small fw-bold text-muted text-uppercase">N° de Pago</label>
+                                <input type="text" name="npago" class="form-control" value="{{ $ultimoNPago }}">
+                            </div>
 
-                    <div class="row g-3 mb-4">
-                        <!-- FECHA DEL ABONO (NUEVO CAMPO) -->
-                        <div class="col-6 col-md-3">
-                            <label class="form-label small fw-bold text-muted text-uppercase">Fecha del Abono</label>
-                            <input type="date" name="fecha" id="fechaAbono" class="form-control" value="{{ date('Y-m-d') }}">
-                        </div>
-                        <!-- N° DE PAGO -->
-                        <div class="col-6 col-md-2">
-                            <label class="form-label small fw-bold text-muted text-uppercase">N° de Pago</label>
-                            <input type="text" name="npago" class="form-control" value="{{ $ultimoNPago }}">
+                            <!-- FORMA DE PAGO -->
+                            <div class="col-6 col-md-3">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Forma de Pago</label>
+                                <select name="fpago" class="form-select">
+                                    <option value="Efectivo" selected>Efectivo</option>
+                                    <option value="Tcredito">T. Crédito</option>
+                                    <option value="Tdebito">T. Débito</option>
+                                    <option value="Transferencia">Transferencia</option>
+                                    <option value="Deposito">Depósito</option>
+                                </select>
+                            </div>
+
+                            <!-- ACCIÓN / LIQUIDACIÓN -->
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Acción</label>
+                                <select name="tipo" id="selectTipoAccion" class="form-select fw-bold text-primary" onchange="evaluarAccionLiquidar()">
+                                    <option value="1" selected>Abono Normal</option>
+                                    <option value="2">Liquidar Venta</option>
+                                </select>
+                            </div>
+
+                            <!-- TIPO DE REAGENDADO -->
+                            <div class="col-md-4" id="contenedorTipoReagendar">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Tipo de Reagendado</label>
+                                <select name="tipo_reagendar" id="selectTipoReagendar" class="form-select" onchange="evaluarTipoReagendado()">
+                                    <option value="auto" selected>Reagenda Automática (+Frecuencia)</option>
+                                    <option value="fecha">Elegir Fecha Manual</option>
+                                </select>
+                            </div>
+
+                            <!-- CAMPO DE FECHA DE REAGENDA MANUAL (OCULTO POR DEFECTO) -->
+                            <div class="col-md-4" id="contenedorFechaReagendarManual" style="display: none;">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Fecha Próximo Cobro</label>
+                                <input type="date" name="fecha_reagendar" id="inputFechaReagendarManual" class="form-control" value="{{ date('Y-m-d') }}">
+                            </div>
                         </div>
 
-                        <!-- FORMA DE PAGO -->
-                        <div class="col-6 col-md-3">
-                            <label class="form-label small fw-bold text-muted text-uppercase">Forma de Pago</label>
-                            <select name="fpago" class="form-select">
-                                <option value="Efectivo" selected>Efectivo</option>
-                                <option value="Tcredito">T. Crédito</option>
-                                <option value="Tdebito">T. Débito</option>
-                                <option value="Transferencia">Transferencia</option>
-                                <option value="Deposito">Depósito</option>
-                            </select>
-                        </div>
-
-                        <!-- ACCIÓN / LIQUIDACIÓN -->
-                        <div class="col-md-3">
-                            <label class="form-label small fw-bold text-muted text-uppercase">Acción</label>
-                            <select name="tipo" id="selectTipoAccion" class="form-select fw-bold text-primary" onchange="evaluarAccionLiquidar()">
-                                <option value="1" selected>Abono Normal</option>
-                                <option value="2">Liquidar Venta</option>
-                            </select>
-                        </div>
-
-                        <!-- TIPO DE REAGENDADO -->
-                        <div class="col-md-4" id="contenedorTipoReagendar">
-                            <label class="form-label small fw-bold text-muted text-uppercase">Tipo de Reagendado</label>
-                            <select name="tipo_reagendar" id="selectTipoReagendar" class="form-select" onchange="evaluarTipoReagendado()">
-                                <option value="auto" selected>Reagenda Automática (+Frecuencia)</option>
-                                <option value="fecha">Elegir Fecha Manual</option>
-                            </select>
-                        </div>
-
-                        <!-- CAMPO DE FECHA DE REAGENDA MANUAL (OCULTO POR DEFECTO) -->
-                        <div class="col-md-4" id="contenedorFechaReagendarManual" style="display: none;">
-                            <label class="form-label small fw-bold text-muted text-uppercase">Fecha Próximo Cobro</label>
-                            <input type="date" name="fecha_reagendar" id="inputFechaReagendarManual" class="form-control" value="{{ date('Y-m-d') }}">
-                        </div>
-                    </div>
-
-                    <button class="btn btn-primary btn-lg w-100 rounded-3 py-3 fw-bold shadow-sm" type="submit" id="btnGuardarAbono">
-                        <i class="bi bi-check-circle-fill me-2"></i> GUARDAR ABONO
-                    </button>
+                        <button class="btn btn-primary btn-lg w-100 rounded-3 py-3 fw-bold shadow-sm" type="submit" id="btnGuardarAbono" {{ $abonoHoy ? 'disabled' : '' }}>
+                            <i class="bi bi-check-circle-fill me-2"></i> GUARDAR ABONO
+                        </button>
+                    @endif
                 @else
                     <div class="alert alert-success border-0 text-center mb-0 p-4">
                         <h5 class="fw-bold text-success mb-0"><i class="bi bi-patch-check-fill me-2"></i>¡CUENTA TOTALMENTE LIQUIDADA!</h5>
@@ -889,6 +914,14 @@
         }
 
         return true;
+    }
+
+    function toggleCandadoAdminAbono() {
+        const chk = document.getElementById('checkAutorizarSegundoAbono');
+        const btn = document.getElementById('btnGuardarAbono');
+        if (chk && btn) {
+            btn.disabled = !chk.checked;
+        }
     }
 </script>
 @endsection

@@ -1176,20 +1176,22 @@ public function cambiarEstatusStatus(Request $request, $id)
             })
             ->values();
 
-        // Carrito inicial con los detalles actuales de la venta
+        // Carrito inicial con los detalles actuales de la venta (conservando el precio histórico)
         $carritoInicial = $ventaEditar->detalles->map(function ($det) use ($articulosEnStock) {
             $artStock = $articulosEnStock->firstWhere('id', $det->articulo_id);
             $artModel = $det->articulo;
             return [
-                'id'              => $det->articulo_id,
-                'nombre'          => $det->nombre_articulo ?? ($artModel->nombre ?? 'Artículo'),
-                'pcompra'         => floatval($artModel->pcompra ?? 0),
-                'pcontado'        => floatval($artModel->pcontado ?? $det->precio_unitario),
-                'precios_credito' => $artModel ? $artModel->precios : [],
-                'cantidad'        => (int) $det->cantidad,
-                'n_serie'         => $det->numero_serie ?? '',
-                'descuento'       => floatval($det->descuento ?? 0),
-                'stock_max'       => $artStock ? (int) $artStock->stock_vendedor : (int) $det->cantidad,
+                'id'               => $det->articulo_id,
+                'nombre'           => $det->nombre_articulo ?? ($artModel->nombre ?? 'Artículo'),
+                'pcompra'          => floatval($artModel->pcompra ?? 0),
+                'pcontado'         => floatval($artModel->pcontado ?? $det->precio_unitario),
+                'precio_original'  => floatval($det->precio_unitario),
+                'es_item_original' => true,
+                'precios_credito'  => $artModel ? $artModel->precios : [],
+                'cantidad'         => (int) $det->cantidad,
+                'n_serie'          => $det->numero_serie ?? '',
+                'descuento'        => floatval($det->descuento ?? 0),
+                'stock_max'        => $artStock ? (int) $artStock->stock_vendedor : (int) $det->cantidad,
             ];
         })->values();
 

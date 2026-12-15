@@ -34,17 +34,31 @@
 <div class="container-fluid px-0" style="max-width: 1200px;">
 
     @if($esEdicion)
-        <div class="alert alert-warning border-warning rounded-4 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div class="alert alert-warning border-warning rounded-4 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
             <div>
                 <i class="bi bi-pencil-square me-1"></i>
-                <strong>Modo Edición Activo (Venta #{{ $ventaEditar->folio }}):</strong> Puedes modificar artículos, cantidades, cliente o plan de pagos.
+                <strong>Modo Edición Activo (Venta #{{ $ventaEditar->folio }}):</strong> Puedes modificar cliente, artículos o plan de pagos.
                 @if(($abonosPrevios ?? 0) > 0)
                     <span class="badge bg-success ms-2">Abonos previos cobrados: ${{ number_format($abonosPrevios, 2) }}</span>
                 @endif
             </div>
-            <a href="{{ route('ventas.index', ['filtro' => 'Pendiente']) }}" class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold">
-                <i class="bi bi-arrow-left me-1"></i> Volver sin guardar
-            </a>
+
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <!-- Selector de política de precios en edición -->
+                <div class="input-group input-group-sm bg-white rounded-pill overflow-hidden border border-warning shadow-sm" style="width: auto;">
+                    <span class="input-group-text bg-white border-0 fw-bold text-dark">
+                        <i class="bi bi-tag-fill text-warning me-1"></i> Precios:
+                    </span>
+                    <select id="select_politica_precios" class="form-select form-select-sm border-0 fw-bold text-primary pe-4" onchange="recalcularPreciosTabla()">
+                        <option value="conservar" selected>🔒 Conservar precios de esta venta</option>
+                        <option value="actualizar">📈 Aplicar aumento (Precios actuales)</option>
+                    </select>
+                </div>
+
+                <a href="{{ route('ventas.index', ['filtro' => 'Pendiente']) }}" class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold">
+                    <i class="bi bi-arrow-left me-1"></i> Volver sin guardar
+                </a>
+            </div>
         </div>
     @endif
     
@@ -670,6 +684,39 @@
     let detallesVentaIds = [];
     let ventaFinalizadaExitosamente = false;
 
+    // Formateador de moneda con separador de miles y 2 decimales (ej. $10,590.00)
+    function formatoMoneda(valor) {
+        const num = parseFloat(valor) || 0;
+        return '$' + num.toLocaleString('en-US', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+    }
+
+    // Resuelve el precio unitario respetando la elección en Modo Edición (Conservar vs Actualizar)
+    function obtenerPrecioUnitarioItem(item, tipo, meses) {
+        const politica = document.getElementById('select_politica_precios')?.value || 'actualizar';
+
+        if (esEdicionVenta && politica === 'conservar' && item.es_item_original && item.precio_original !== undefined) {
+            return parseFloat(item.precio_original);
+        }
+
+        let precioUnitario = parseFloat(item.pcontado);
+
+        if (tipo === 'Credito') {
+            const precioMesObj = (item.precios_credito || []).find(p => p.meses === meses);
+            if (precioMesObj) {
+                precioUnitario = parseFloat(precioMesObj.precio_total);
+            } else {
+                const utilidades = { 1:40, 2:35, 3:30, 4:25, 5:20, 6:15, 7:10, 8:5, 9:0, 10:0, 11:0, 12:0 };
+                const pct = utilidades[meses] || 0;
+                precioUnitario = parseFloat(item.pcompra) + (parseFloat(item.pcompra) * (pct / 100));
+            }
+        }
+
+        return precioUnitario;
+    }
+
     function setVendedor(id, nombre) {
         document.getElementById('input_vendedor_id').value = id;
         document.getElementById('lbl_vendedor_nombre').innerHTML = `<i class="bi bi-person-badge-fill text-primary me-1"></i> ${nombre}`;
@@ -715,7 +762,7 @@
     function setAnticipo() {
         const val = parseFloat(document.getElementById('temp_anticipo').value) || 0;
         document.getElementById('anticipo').value = val;
-        document.getElementById('lbl_anticipo').innerText = `$${val.toFixed(2)}`;
+        document.getElementById('lbl_anticipo').innerText = formatoMoneda(val);
         cerrarModal('modalAnticipo');
         calcularTotales();
     }
@@ -866,6 +913,8 @@
                 nombre: art.nombre,
                 pcompra: parseFloat(art.pcompra),
                 pcontado: parseFloat(art.pcontado),
+                precio_original: parseFloat(art.pcontado),
+                es_item_original: false,
                 precios_credito: art.precios || [],
                 cantidad: 1,
                 n_serie: '',
@@ -881,6 +930,7 @@
     function recalcularPreciosTabla() {
         const tipo = document.getElementById('tipo_venta').value;
         const meses = parseInt(document.getElementById('num_pagos').value) || 1;
+        const politica = document.getElementById('select_politica_precios')?.value || 'actualizar';
 
         const tbody = document.getElementById('body_articulos');
         tbody.innerHTML = '';
@@ -892,21 +942,16 @@
         }
 
         carrito.forEach((item, index) => {
-            let precioUnitario = parseFloat(item.pcontado);
-
-            if (tipo === 'Credito') {
-                const precioMesObj = (item.precios_credito || []).find(p => p.meses === meses);
-                if (precioMesObj) {
-                    precioUnitario = parseFloat(precioMesObj.precio_total);
-                } else {
-                    const utilidades = { 1:40, 2:35, 3:30, 4:25, 5:20, 6:15, 7:10, 8:5, 9:0, 10:0, 11:0, 12:0 };
-                    const pct = utilidades[meses] || 0;
-                    precioUnitario = parseFloat(item.pcompra) + (parseFloat(item.pcompra) * (pct / 100));
-                }
-            }
-
+            const precioUnitario = obtenerPrecioUnitarioItem(item, tipo, meses);
             const descuento = parseFloat(item.descuento) || 0;
             const subtotal = (precioUnitario * item.cantidad) - descuento;
+
+            const conservaHistorico = (esEdicionVenta && politica === 'conservar' && item.es_item_original);
+            const badgePrecio = esEdicionVenta
+                ? (conservaHistorico
+                    ? `<span class="badge bg-info bg-opacity-10 text-dark border border-info ms-1" style="font-size:0.68rem;">Precio original</span>`
+                    : `<span class="badge bg-warning bg-opacity-10 text-dark border border-warning ms-1" style="font-size:0.68rem;">Precio actual</span>`)
+                : '';
 
             tbody.innerHTML += `
                 <tr>
@@ -923,11 +968,12 @@
                         </div>
                     </td>
                     <td>
-                        <strong class="text-dark d-block">${item.nombre}</strong>
+                        <strong class="text-dark d-inline">${item.nombre}</strong>
+                        ${badgePrecio}
                         <input type="hidden" name="articulos[${index}][id]" value="${item.id}">
                         <input type="hidden" name="articulos[${index}][cantidad]" value="${item.cantidad}">
-                        <input type="hidden" name="articulos[${index}][precio_unitario]" value="${precioUnitario}">
-                        <input type="hidden" name="articulos[${index}][subtotal]" value="${subtotal}">
+                        <input type="hidden" name="articulos[${index}][precio_unitario]" value="${precioUnitario.toFixed(2)}">
+                        <input type="hidden" name="articulos[${index}][subtotal]" value="${subtotal.toFixed(2)}">
                     </td>
                     <td>
                         <input type="text" name="articulos[${index}][n_serie]" class="form-control form-control-sm bg-light" placeholder="# Agregar S/N" value="${item.n_serie || ''}" onchange="item.n_serie = this.value">
@@ -938,8 +984,8 @@
                                value="${descuento}" 
                                ${puedeDescontarPOS ? `oninput="actualizarDescuento(${index}, this.value)"` : 'readonly title="Sin permiso para aplicar descuentos"'}>
                     </td>
-                    <td class="text-end fw-semibold">$${precioUnitario.toFixed(2)}</td>
-                    <td class="text-end pe-4 fw-bold text-primary">$${subtotal.toFixed(2)}</td>
+                    <td class="text-end fw-semibold">${formatoMoneda(precioUnitario)}</td>
+                    <td class="text-end pe-4 fw-bold text-primary">${formatoMoneda(subtotal)}</td>
                 </tr>
             `;
         });
@@ -977,24 +1023,20 @@
 
         let totalVenta = 0;
         carrito.forEach(item => {
-            let precio = parseFloat(item.pcontado);
-            if (tipo === 'Credito') {
-                const precioMesObj = (item.precios_credito || []).find(p => p.meses === meses);
-                precio = precioMesObj ? parseFloat(precioMesObj.precio_total) : (parseFloat(item.pcompra) + (parseFloat(item.pcompra) * (({ 1:40, 2:35, 3:30, 4:25, 5:20, 6:15, 7:10, 8:5 }[meses] || 0) / 100)));
-            }
+            const precio = obtenerPrecioUnitarioItem(item, tipo, meses);
             totalVenta += (precio * item.cantidad) - (parseFloat(item.descuento) || 0);
         });
 
         const saldoRestante = Math.max(0, totalVenta - anticipo - abonosPreviosVenta);
         const cuota = (tipo === 'Credito' && meses > 0) ? (saldoRestante / meses) : saldoRestante;
 
-        document.getElementById('txt_subtotal').innerText = `$${saldoRestante.toFixed(2)}`;
+        document.getElementById('txt_subtotal').innerText = formatoMoneda(saldoRestante);
         document.getElementById('input_subtotal').value = saldoRestante.toFixed(2);
 
-        document.getElementById('txt_total').innerText = `$${totalVenta.toFixed(2)}`;
+        document.getElementById('txt_total').innerText = formatoMoneda(totalVenta);
         document.getElementById('input_total').value = totalVenta.toFixed(2);
 
-        document.getElementById('txt_cuota').innerText = `$${cuota.toFixed(2)}`;
+        document.getElementById('txt_cuota').innerText = formatoMoneda(cuota);
         document.getElementById('input_cuota').value = cuota.toFixed(2);
     }
 
@@ -1096,7 +1138,7 @@
                             ${art.stock_vendedor} pzas.
                         </span>
                     </td>
-                    <td class="text-end fw-bold text-success">$${parseFloat(art.pcontado).toFixed(2)}</td>
+                    <td class="text-end fw-bold text-success">${formatoMoneda(art.pcontado)}</td>
                     <td class="text-end pe-3">
                         <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold shadow-sm" onclick='agregarArticulo(${JSON.stringify(art)})'>
                             <i class="bi bi-plus-lg me-1"></i> Agregar
@@ -1167,11 +1209,11 @@
 
         document.getElementById('resumen_cliente_nombre').innerText = document.getElementById('lbl_cliente_nombre').innerText;
         document.getElementById('resumen_forma_pago').innerText = document.getElementById('lbl_forma_pago').innerText;
-        document.getElementById('resumen_total_venta').innerText = `$${totalVenta.toFixed(2)}`;
+        document.getElementById('resumen_total_venta').innerText = formatoMoneda(totalVenta);
 
         const elemSaldo = document.getElementById('resumen_saldo_restante');
         if (elemSaldo) {
-            elemSaldo.innerText = `$${saldoRestante.toFixed(2)}`;
+            elemSaldo.innerText = formatoMoneda(saldoRestante);
         }
 
         document.getElementById('btn_pdf_ticket').disabled = true;
@@ -1200,7 +1242,7 @@
         const formData = new FormData(document.getElementById('form_venta'));
 
         fetch(urlGuardarVenta, {
-            method: 'POST', // Laravel lee _method=PUT del FormData automáticamente
+            method: 'POST',
             headers: {
                 'X-CSRF-TOKEN': '{{ csrf_token() }}',
                 'Accept': 'application/json'

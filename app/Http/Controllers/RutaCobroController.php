@@ -74,6 +74,7 @@ class RutaCobroController extends Controller
                 'c.telefono as cliente_telefono',
                 'c.calle',
                 'c.colonia',
+                'c.ciudad',
                 'c.ubicacion',
                 'c.latitud',
                 'c.longitud',
@@ -101,11 +102,13 @@ class RutaCobroController extends Controller
             }
         }
 
-        // Filtro de búsqueda por cliente, folio o calle
+        // Filtro de búsqueda por cliente, folio, calle, colonia o ciudad
         if ($buscar !== '') {
             $query->where(function ($q) use ($buscar) {
                 $q->where('c.nombre', 'like', "%{$buscar}%")
                   ->orWhere('c.calle', 'like', "%{$buscar}%")
+                  ->orWhere('c.colonia', 'like', "%{$buscar}%")
+                  ->orWhere('c.ciudad', 'like', "%{$buscar}%")
                   ->orWhere('v.folio', 'like', "%{$buscar}%")
                   ->orWhere('v.venta_id_legacy', 'like', "%{$buscar}%");
             });
@@ -129,7 +132,8 @@ class RutaCobroController extends Controller
             $query->where('c.colonia', $coloniaFiltro);
         }
 
-        $cuentas = $query->orderBy('c.colonia', 'asc')
+        $cuentas = $query->orderBy('c.ciudad', 'asc')
+                         ->orderBy('c.colonia', 'asc')
                          ->orderByRaw("{$fechaCobroV} asc")
                          ->get();
 
@@ -342,6 +346,7 @@ class RutaCobroController extends Controller
                 'c.telefono',
                 'c.calle',
                 'c.colonia',
+                'c.ciudad',
                 'c.ubicacion',
                 'c.latitud',
                 'c.longitud',
@@ -370,7 +375,7 @@ class RutaCobroController extends Controller
     }
 
     /**
-     * ENDPOINT DE SINCRONIZACIÓN CON BANDERA ANTI-DUPLICADOS
+     * ENDPOINT DE SINCRONIZACIÓN CON CANDADO ESTRICTO ANTI-DUPLICADOS (UUID + 1 ABONO POR DÍA + TOPE DE SALDO)
      */
     public function sincronizarAbonosOffline(Request $request)
     {
@@ -416,77 +421,83 @@ class RutaCobroController extends Controller
                     continue;
                 }
 
-                // Bloquear fila de venta durante la transacción para evitar doble procesamiento
+                // Bloquear fila de venta durante la transacción para evitar doble procesamiento concurrente
                 $venta = Venta::where('id', $ventaId)->lockForUpdate()->first();
                 if (!$venta) {
                     continue;
                 }
 
-                if (!empty($gpsCoords) && $venta->cliente_id) {
-                    Cliente::where('id', $venta->cliente_id)->update([
-                        'cliente_ubicacion' => $gpsCoords
-                    ]);
+                if (!empty($gpsCoords) && $venta->cliente_id && Schema::hasColumn('clientes', 'ubicacion')) {
+                    DB::table('clientes')
+                        ->where('id', $venta->cliente_id)
+                        ->update(['ubicacion' => $gpsCoords]);
                 }
 
                 if ($montoAbono > 0 && $statusItem === 'Cobrado') {
-                    // BANDERA ANTI-DUPLICADOS:
-                    // Evita registrar dos veces un abono idéntico (misma venta, cobrador y monto)
-                    // dentro de una ventana de +-10 minutos o con el mismo offline_uuid.
-                    $ventanaInicio = (clone $fechaCarbon)->subMinutes(10)->format('Y-m-d H:i:s');
-                    $ventanaFin    = (clone $fechaCarbon)->addMinutes(10)->format('Y-m-d H:i:s');
-
+                    // CANDADO ANTI-DUPLICADOS EN SERVIDOR:
+                    // 1. Mismo offline_uuid ya registrado anteriormente (sin límite de tiempo)
+                    // 2. O ya existe un abono registrado para esta misma venta en la misma fecha (desde Web o Móvil)
                     $yaExisteAbono = DB::table('abonos')
-                        ->where(function ($q) use ($ventaId) {
-                            $q->where('venta_id', $ventaId)
-                              ->orWhere('a_venta', $ventaId);
+                        ->where(function ($q) use ($ventaId, $venta) {
+                            $q->where('venta_id', (string) $venta->id)
+                              ->orWhere('a_venta', (string) $venta->id);
+                            if (!empty($venta->venta_id_legacy)) {
+                                $q->orWhere('a_venta', (string) $venta->venta_id_legacy);
+                            }
                         })
-                        ->where('a_cobrador', $cobradorId)
-                        ->where('a_pago', $montoAbono)
-                        ->where(function ($q) use ($offlineUuid, $ventanaInicio, $ventanaFin) {
+                        ->where(function ($q) use ($offlineUuid, $fechaSoloFecha) {
                             if ($offlineUuid !== '') {
                                 $q->where('observaciones', 'like', "%[REF:{$offlineUuid}]%")
-                                  ->orWhereBetween('a_fecha', [$ventanaInicio, $ventanaFin]);
+                                  ->orWhereDate('a_fecha', $fechaSoloFecha);
                             } else {
-                                $q->whereBetween('a_fecha', [$ventanaInicio, $ventanaFin]);
+                                $q->whereDate('a_fecha', $fechaSoloFecha);
                             }
                         })
                         ->exists();
 
-                    if ($yaExisteAbono || (float)$venta->saldo_restante <= 0) {
+                    $saldoActual = round((float) $venta->saldo_restante, 2);
+
+                    if ($yaExisteAbono || $saldoActual <= 0 || $venta->status === 'Pagado') {
                         $duplicadosOmitidos++;
                         $procesados[] = $detalleId ?? $ventaId;
                         continue;
                     }
+
+                    // Tope de seguridad: nunca descontar más del saldo restante real
+                    $montoRealAplicar = min($montoAbono, $saldoActual);
 
                     $obsFinal = $offlineUuid !== ''
                         ? "{$observaciones} [REF:{$offlineUuid}]"
                         : $observaciones;
 
                     $totalAbonosPrevios = DB::table('abonos')
-                        ->where('venta_id', $ventaId)
-                        ->orWhere('a_venta', $ventaId)
+                        ->where('venta_id', $venta->id)
+                        ->orWhere('a_venta', (string) $venta->id)
                         ->count();
 
                     DB::table('abonos')->insert([
                         'id'            => (string) Str::uuid(),
-                        'a_venta'       => $ventaId,
-                        'venta_id'      => $ventaId,
-                        'a_pago'        => $montoAbono,
+                        'a_venta'       => $venta->venta_id_legacy ?? $venta->folio ?? $venta->id,
+                        'venta_id'      => $venta->id,
+                        'a_pago'        => $montoRealAplicar,
                         'a_fecha'       => $fechaHoraLocal,
                         'a_npago'       => $totalAbonosPrevios + 1,
                         'a_cobrador'    => $cobradorId,
                         'a_tipopago'    => 'Efectivo',
-                        'a_tipo'        => 'Abono',
+                        'a_tipo'        => ($montoRealAplicar >= $saldoActual) ? 'Liquidado' : 'Abono',
                         'a_hora'        => $fechaHoraLocal,
                         'observaciones' => $obsFinal,
                         'created_at'    => $fechaHoraLocal,
                         'updated_at'    => now(),
                     ]);
 
-                    $venta->saldo_restante = max(0, (float)$venta->saldo_restante - $montoAbono);
-                    if ($venta->saldo_restante == 0) {
+                    $venta->saldo_restante = max(0, round($saldoActual - $montoRealAplicar, 2));
+                    if ($venta->saldo_restante <= 0) {
                         $venta->status = 'Pagado';
                         $venta->fecha_proximo_pago = null;
+                        if (Schema::hasColumn('ventas', 'fecha_final_pago')) {
+                            $venta->fecha_final_pago = null;
+                        }
                     } else {
                         $dias = max(1, (int) ($venta->frecuencia_dias ?? 7));
                         $nuevaFecha = Carbon::parse($fechaSoloFecha)->addDays($dias)->format('Y-m-d');
@@ -510,7 +521,7 @@ class RutaCobroController extends Controller
                         $rutasAfectadas[$detalle->ruta_id] = true;
                     }
                 } else {
-                    RutaDetalle::where('venta_id', $ventaId)->update([
+                    RutaDetalle::where('venta_id', $venta->id)->update([
                         'status'        => $statusItem,
                         'monto_cobrado' => $montoAbono,
                         'observaciones' => $observaciones,

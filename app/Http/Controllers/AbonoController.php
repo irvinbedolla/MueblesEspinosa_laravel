@@ -298,19 +298,20 @@ class AbonoController extends Controller
     }
 
     /**
-     * Procesa y guarda un nuevo abono para la venta.
+     * Procesa y guarda un nuevo abono para la venta (con candado de 1 abono por día).
      */
     public function store(Request $request)
     {
         try {
-            $ventaId         = $request->input('id');
-            $montoAbono      = floatval($request->input('abono'));
-            $fechaAbonoInput = $request->input('fecha');
-            $fechaAbono      = !empty($fechaAbonoInput) ? $fechaAbonoInput : date('Y-m-d');
-            $formaPago       = $request->input('fpago', 'Efectivo');
-            $tipoAccion      = $request->input('tipo', 1); // 1: Normal, 2: Liquidar
-            $tipoReagendar   = $request->input('tipo_reagendar', 'auto');
-            $nPagoInput      = $request->input('npago', 1);
+            $ventaId           = $request->input('id');
+            $montoAbono        = floatval($request->input('abono'));
+            $fechaAbonoInput   = $request->input('fecha');
+            $fechaAbono        = !empty($fechaAbonoInput) ? Carbon::parse($fechaAbonoInput)->format('Y-m-d') : date('Y-m-d');
+            $formaPago         = $request->input('fpago', 'Efectivo');
+            $tipoAccion        = $request->input('tipo', 1); // 1: Normal, 2: Liquidar
+            $tipoReagendar     = $request->input('tipo_reagendar', 'auto');
+            $nPagoInput        = $request->input('npago', 1);
+            $forzarSegundoPago = $request->boolean('autorizar_segundo_abono') && auth()->user()->isAdmin();
 
             DB::beginTransaction();
 
@@ -334,9 +335,15 @@ class AbonoController extends Controller
             $saldoRestante = floatval($venta->saldo_restante ?? $venta->venta_restante ?? 0);
             $montoRealCobrar = ($tipoAccion == '2') ? $saldoRestante : $montoAbono;
 
-            // 2. CANDADO ANTI-DOBLE CLIC: Verificar si ya se registró este mismo abono hace menos de 15 segundos
+            // 2. CANDADO ANTI-DOBLE CLIC (15 segundos)
             $abonoReciente = DB::table('abonos')
-                ->where('venta_id', $venta->id)
+                ->where(function ($q) use ($venta) {
+                    $q->where('venta_id', (string) $venta->id)
+                      ->orWhere('a_venta', (string) $venta->id);
+                    if (!empty($venta->venta_id_legacy)) {
+                        $q->orWhere('a_venta', (string) $venta->venta_id_legacy);
+                    }
+                })
                 ->where('a_cobrador', auth()->id())
                 ->where('a_pago', $montoRealCobrar)
                 ->where('created_at', '>=', now()->subSeconds(15))
@@ -355,7 +362,36 @@ class AbonoController extends Controller
                 return redirect()->route('abonos.show', $venta->id)->with('success', $msg);
             }
 
-            // 3. Validación de saldo y cuenta ya liquidada
+            // 3. CANDADO ESTRICTO: Máximo 1 abono por venta en el mismo día (Web o Móvil)
+            if (!$forzarSegundoPago) {
+                $abonoMismoDia = DB::table('abonos')
+                    ->where(function ($q) use ($venta) {
+                        $q->where('venta_id', (string) $venta->id)
+                          ->orWhere('a_venta', (string) $venta->id);
+                        if (!empty($venta->venta_id_legacy)) {
+                            $q->orWhere('a_venta', (string) $venta->venta_id_legacy);
+                        }
+                        if (!empty($venta->folio)) {
+                            $q->orWhere('a_venta', (string) $venta->folio);
+                        }
+                    })
+                    ->whereDate('a_fecha', $fechaAbono)
+                    ->first();
+
+                if ($abonoMismoDia) {
+                    DB::rollBack();
+                    $fechaTexto = Carbon::parse($fechaAbono)->format('d/m/Y');
+                    $montoPrevio = number_format(floatval($abonoMismoDia->a_pago ?? 0), 2);
+                    $msg = "⚠️ BLOQUEO DE SEGURIDAD: Esta venta ya tiene un abono registrado el {$fechaTexto} por \${$montoPrevio}. No se permiten dos abonos el mismo día.";
+
+                    if ($request->ajax() || $request->wantsJson()) {
+                        return response()->json(['success' => false, 'message' => $msg], 422);
+                    }
+                    return redirect()->route('abonos.show', $venta->id)->with('error', $msg);
+                }
+            }
+
+            // 4. Validación de saldo y cuenta ya liquidada
             if ($saldoRestante <= 0 || $venta->status === 'Pagado') {
                 DB::rollBack();
                 $msg = 'Esta cuenta ya se encuentra liquidada.';
@@ -384,7 +420,7 @@ class AbonoController extends Controller
                 ->where('venta_id', $venta->id)
                 ->count() + 1;
 
-            // 4. Insertar el Registro de Abono
+            // 5. Insertar el Registro de Abono
             $abonoData = [
                 'id'            => (string) Str::uuid(),
                 'a_venta'       => $aVentaRef,
@@ -407,7 +443,7 @@ class AbonoController extends Controller
 
             DB::table('abonos')->insert($abonoData);
 
-            // 5. Actualización de la Venta (protegida con Schema::hasColumn)
+            // 6. Actualización de la Venta (protegida con Schema::hasColumn)
             if ($tipoAccion == '2') {
                 $dataUpdate = [
                     'status'     => 'Pagado',

@@ -40,10 +40,10 @@
             <input type="hidden" name="vista" value="{{ $vista }}">
 
             <div class="col-12 col-md-3">
-                <label class="form-label small fw-bold text-muted mb-1">Buscar Cliente / Folio</label>
+                <label class="form-label small fw-bold text-muted mb-1">Buscar Cliente / Folio / Ciudad</label>
                 <div class="input-group">
                     <span class="input-group-text bg-white border-2 border-end-0 text-muted"><i class="bi bi-search"></i></span>
-                    <input type="text" name="buscar" id="inputBuscarDinamico" class="form-control border-2 border-start-0 border-end-0 ps-0" placeholder="Escribe nombre, folio o calle..." value="{{ $buscar }}" autocomplete="off">
+                    <input type="text" name="buscar" id="inputBuscarDinamico" class="form-control border-2 border-start-0 border-end-0 ps-0" placeholder="Nombre, folio, calle, colonia o ciudad..." value="{{ $buscar }}" autocomplete="off">
                     <button type="button" id="btnLimpiarTexto" class="btn bg-white border-2 border-start-0 text-muted {{ empty($buscar) ? 'd-none' : '' }}" title="Limpiar texto" onclick="limpiarBusquedaDinamica()">
                         <i class="bi bi-x-circle-fill"></i>
                     </button>
@@ -125,7 +125,6 @@
             </span>
         </a>
 
-        <!-- Pestañas Hoy, Mañana y siguientes días -->
         <!-- Pestañas de próximos 7 días con fecha exacta (Mar 15, Mié 16, etc.) -->
         @php
             $diasNombres = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
@@ -206,8 +205,9 @@
             @php
                 $folioMostrar = $cta->venta_id_legacy ?? $cta->folio ?? 'S/F';
                 $atraso = (int) $cta->dias_atraso;
+                $ciudadCliente = trim($cta->ciudad ?? '');
                 $textoBusqueda = mb_strtolower(
-                    trim(($cta->cliente_nombre ?? '') . ' ' . $folioMostrar . ' ' . ($cta->folio ?? '') . ' ' . ($cta->calle ?? '') . ' ' . ($cta->colonia ?? '') . ' ' . ($cta->cliente_telefono ?? '') . ' ' . ($cta->dia_semana ?? '')),
+                    trim(($cta->cliente_nombre ?? '') . ' ' . $folioMostrar . ' ' . ($cta->folio ?? '') . ' ' . ($cta->calle ?? '') . ' ' . ($cta->colonia ?? '') . ' ' . $ciudadCliente . ' ' . ($cta->cliente_telefono ?? '') . ' ' . ($cta->dia_semana ?? '')),
                     'UTF-8'
                 );
             @endphp
@@ -256,7 +256,7 @@
                         <h6 class="fw-bold text-dark mb-1">{{ $cta->cliente_nombre }}</h6>
                         <p class="text-muted small mb-2">
                             <i class="bi bi-geo-alt text-danger me-1"></i>
-                            {{ $cta->calle ?: 'Sin calle' }}{{ $cta->colonia ? ', Col. ' . $cta->colonia : '' }}
+                            {{ $cta->calle ?: 'Sin calle' }}{{ $cta->colonia ? ', Col. ' . $cta->colonia : '' }}{{ $ciudadCliente !== '' ? ' — ' . $ciudadCliente : '' }}
                         </p>
 
                         @if(!empty($cta->cliente_telefono))
@@ -335,7 +335,7 @@
             <div class="card border-0 shadow-sm rounded-4 bg-white p-5 text-center text-muted">
                 <i class="bi bi-search fs-1 text-secondary d-block mb-2"></i>
                 <h6 class="fw-bold text-dark">Sin coincidencias</h6>
-                <p class="small mb-0">Ningún cliente, folio o calle coincide con "<strong id="textoNoEncontrado"></strong>".</p>
+                <p class="small mb-0">Ningún cliente, folio, calle, colonia o ciudad coincide con "<strong id="textoNoEncontrado"></strong>".</p>
             </div>
         </div>
     </div>
@@ -547,6 +547,10 @@
                     filtrarTarjetasEnVivo();
                 }
             });
+            // Si ya venía un valor en ?buscar= desde la URL, aplicar el filtrado en vivo al cargar
+            if (inputBuscar.value.trim() !== '') {
+                filtrarTarjetasEnVivo();
+            }
         }
     });
 
