@@ -19,7 +19,7 @@ class ArticuloController extends Controller
     {
         $user = auth()->user();
         $busqueda = $request->get('buscar');
-        $esAdmin = $user->hasRole('admin') || $user->role === 1;
+        $esAdmin = $user->hasRole('Administrador') || $user->role === 1;
 
         // Filtro de ubicación/usuario: 'general' (Almacén General) o el UUID/ID de un usuario
         $ubicacion = $esAdmin ? $request->get('ubicacion', 'general') : (string) $user->id;
@@ -630,5 +630,57 @@ class ArticuloController extends Controller
         } catch (\Exception $e) {
             return back()->with('error', 'No se pudo eliminar el artículo: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * TEMPORAL: Ajuste directo de stock para nivelación de inventario (Almacén o Usuario).
+     * Permite fijar la cantidad exacta (incluyendo 0) y registra la diferencia en Kardex.
+     */
+    public function ajustarStockTemporal(Request $request)
+    {
+        $this->autorizarAdmin();
+
+        $request->validate([
+            'articulo_id'    => 'required|exists:articulos,id',
+            'user_id'        => 'nullable|exists:users,id',
+            'nuevo_stock'    => 'required|integer|min:0',
+            'motivo'         => 'nullable|string|max:255',
+        ]);
+
+        DB::transaction(function () use ($request) {
+            $userId = $request->filled('user_id') ? $request->user_id : null;
+            $nuevoStock = (int) $request->nuevo_stock;
+
+            $stock = InventarioStock::firstOrCreate(
+                [
+                    'articulo_id' => $request->articulo_id,
+                    'user_id'     => $userId,
+                ],
+                [
+                    'id'       => Str::uuid()->toString(),
+                    'cantidad' => 0,
+                ]
+            );
+
+            $stockAnterior = (int) $stock->cantidad;
+            $diferencia = $nuevoStock - $stockAnterior;
+
+            $stock->update(['cantidad' => $nuevoStock]);
+
+            Kardex::create([
+                'id'              => Str::uuid()->toString(),
+                'articulo_id'     => $request->articulo_id,
+                'user_id'         => auth()->id(),
+                'origen_user_id'  => $diferencia < 0 ? $userId : null,
+                'destino_user_id' => $diferencia > 0 ? $userId : null,
+                'tipo_movimiento' => 'Ajuste_Temporal_Nivelacion',
+                'cantidad'        => abs($diferencia),
+                'stock_anterior'  => $stockAnterior,
+                'stock_nuevo'     => $nuevoStock,
+                'observaciones'   => $request->motivo ?: 'Ajuste directo temporal para nivelación de inventario',
+            ]);
+        });
+
+        return redirect()->back()->with('success', 'Stock nivelado correctamente.');
     }
 }

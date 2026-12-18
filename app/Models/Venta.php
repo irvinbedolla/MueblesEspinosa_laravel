@@ -41,6 +41,8 @@ class Venta extends Model
         'comentario',
         'nota_cobranza',
         'status',
+        'porcentaje',
+        'venta_porcentaje',
     ];
 
     protected $casts = [

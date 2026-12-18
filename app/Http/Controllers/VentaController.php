@@ -1131,20 +1131,13 @@ public function cambiarEstatusStatus(Request $request, $id)
         }
     }
 
-/**
-     * Abre la misma vista del POS precargada para editar una venta Pendiente
-     */
+   
     public function edit($id)
     {
         $usuarioLogueado = auth()->user();
         $esAdmin = $usuarioLogueado->hasRole('admin') || $usuarioLogueado->role === 1;
 
         $ventaEditar = Venta::with(['detalles.articulo.precios', 'cliente', 'vendedor', 'cobrador'])->findOrFail($id);
-
-        if ($ventaEditar->status !== 'Pendiente') {
-            return redirect()->route('ventas.index', ['filtro' => 'Pendiente'])
-                ->with('error', 'Solo se pueden editar ventas que se encuentren en estatus Pendiente.');
-        }
 
         $nuevoFolio         = $ventaEditar->folio;
         $vendedorIdEfectivo = $ventaEditar->vendedor_id;
@@ -1211,6 +1204,7 @@ public function cambiarEstatusStatus(Request $request, $id)
             'ventaEditar', 'carritoInicial', 'abonosPrevios'
         ));
     }
+
 
     /**
      * Guarda los cambios de una venta Pendiente desde el POS, ajusta inventario/Kardex y devuelve JSON
@@ -1435,5 +1429,41 @@ public function cambiarEstatusStatus(Request $request, $id)
             ->get();
 
         return response()->json($clientes);
+    }
+
+    /**
+     * Calcula y guarda el porcentaje y valor de comisión de una venta
+     * (Replica la lógica de venta_porcentaje1.php)
+     */
+    public function calcularPorcentaje(Request $request, $id)
+    {
+        $request->validate([
+            'porcentaje' => 'required|numeric|min:0|max:100',
+        ]);
+
+        try {
+            $venta = Venta::findOrFail($id);
+            $porcentaje = floatval($request->porcentaje);
+            $totalVenta = floatval($venta->total ?? 0);
+            $valorPorcentaje = round(($porcentaje * $totalVenta) / 100, 2);
+
+            $datosUpdate = ['updated_at' => now()];
+
+            if (Schema::hasColumn('ventas', 'porcentaje')) {
+                $datosUpdate['porcentaje'] = $porcentaje;
+            }
+            if (Schema::hasColumn('ventas', 'venta_porcentaje')) {
+                $datosUpdate['venta_porcentaje'] = $valorPorcentaje;
+            }
+
+            DB::table('ventas')->where('id', $venta->id)->update($datosUpdate);
+
+            return redirect()->back()->with(
+                'success',
+                "Comisión calculada para Venta #{$venta->folio}: {$porcentaje}% = $" . number_format($valorPorcentaje, 2)
+            );
+        } catch (\Exception $e) {
+            return redirect()->back()->with('error', 'Error al calcular porcentaje: ' . $e->getMessage());
+        }
     }
 }

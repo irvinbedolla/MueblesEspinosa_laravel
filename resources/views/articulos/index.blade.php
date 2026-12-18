@@ -185,11 +185,23 @@
                                     <button type="button" class="btn btn-sm btn-light border rounded-circle shadow-sm" data-bs-toggle="modal" data-bs-target="#modalSurtir_{{ $art->id }}" title="Surtir Almacén">
                                         <i class="bi bi-plus-lg text-success"></i>
                                     </button>
+                                    {{-- BOTÓN TEMPORAL DE AJUSTE --}}
+                                    <button type="button" class="btn btn-sm btn-outline-warning rounded-circle shadow-sm" data-bs-toggle="modal" data-bs-target="#modalAjustarStock_{{ $art->id }}" title="Ajuste temporal de stock">
+                                        <i class="bi bi-sliders text-dark"></i>
+                                    </button>
                                 </div>
                             @else
-                                <span class="badge bg-primary bg-opacity-10 text-primary px-3 py-2 rounded-pill fw-bold fs-6">
-                                    {{ $stockUsuario }} pzas.
-                                </span>
+                                <div class="d-inline-flex align-items-center justify-content-center gap-1">
+                                    <span class="badge bg-primary bg-opacity-10 text-primary px-3 py-2 rounded-pill fw-bold fs-6">
+                                        {{ $stockUsuario }} pzas.
+                                    </span>
+                                    {{-- BOTÓN TEMPORAL DE AJUSTE PARA USUARIO (solo Admin) --}}
+                                    @if($esAdmin && $usuarioSeleccionado)
+                                        <button type="button" class="btn btn-sm btn-outline-warning rounded-circle shadow-sm" data-bs-toggle="modal" data-bs-target="#modalAjustarStock_{{ $art->id }}" title="Ajuste temporal de stock">
+                                            <i class="bi bi-sliders text-dark"></i>
+                                        </button>
+                                    @endif
+                                </div>
                             @endif
                         </td>
 
@@ -277,6 +289,53 @@
             </div>
         </div>
 
+        <!-- MODAL TEMPORAL PARA NIVELAR / AJUSTAR STOCK EXACTO -->
+        @php
+            $targetUserAjuste = $usuarioSeleccionado ? $usuarioSeleccionado->id : null;
+            $stockActualAjuste = $usuarioSeleccionado
+                ? ($art->stocks->where('user_id', $usuarioSeleccionado->id)->first()->cantidad ?? 0)
+                : $stockAlmacen;
+            $etiquetaUbicacion = $usuarioSeleccionado
+                ? $usuarioSeleccionado->username
+                : 'Almacén General';
+        @endphp
+        <div class="modal fade" id="modalAjustarStock_{{ $art->id }}" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered modal-sm">
+                <div class="modal-content border-0 shadow-lg rounded-4">
+                    <form action="{{ route('articulos.ajustar_stock_temporal') }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="articulo_id" value="{{ $art->id }}">
+                        <input type="hidden" name="user_id" value="{{ $targetUserAjuste }}">
+                        <div class="modal-header border-0 pb-0">
+                            <h6 class="modal-title fw-bold text-dark">
+                                <i class="bi bi-sliders text-warning me-2"></i>Ajuste Temporal
+                            </h6>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body py-3">
+                            <div class="text-muted small mb-3">
+                                <strong>{{ $art->nombre }}</strong><br>
+                                Ubicación: <strong>{{ $etiquetaUbicacion }}</strong><br>
+                                Existencia actual: <span class="badge bg-secondary">{{ $stockActualAjuste }} pzas.</span>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold text-secondary small">Nueva Cantidad Exacta (*)</label>
+                                <input type="number" name="nuevo_stock" class="form-control rounded-3 fw-bold" min="0" value="{{ $stockActualAjuste }}" required>
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold text-secondary small">Motivo / Observación</label>
+                                <input type="text" name="motivo" class="form-control rounded-3" placeholder="Ej. Nivelación física de inventario">
+                            </div>
+                        </div>
+                        <div class="modal-footer border-0 pt-0">
+                            <button type="button" class="btn btn-light btn-sm rounded-pill px-3 fw-semibold text-muted" data-bs-dismiss="modal">Cancelar</button>
+                            <button type="submit" class="btn btn-warning btn-sm rounded-pill px-4 fw-bold text-dark">Guardar Stock</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        
         <!-- MODAL DE DESGLOSE DE VENDEDORES -->
         @if($totalVendedores > 0)
             <div class="modal fade" id="modalStock_{{ $art->id }}" tabindex="-1" aria-hidden="true">

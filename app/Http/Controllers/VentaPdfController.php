@@ -199,16 +199,17 @@ class VentaPdfController extends Controller
      */
     public function boleta($ventaId, $detalleId)
     {
-        // 1. Consultar la Venta
-        $venta = DB::table('ventas')
-            ->where(function ($q) use ($ventaId) {
-                $q->where('id', $ventaId)
-                  ->orWhere('folio', $ventaId);
-                if (Schema::hasColumn('ventas', 'venta_id_legacy')) {
+        // 1. Consultar la Venta (evitar comparar UUID contra columnas numéricas folio/venta_id_legacy)
+        $venta = DB::table('ventas')->where('id', $ventaId)->first();
+
+        if (!$venta && is_numeric($ventaId)) {
+            $venta = DB::table('ventas')
+                ->where('folio', $ventaId)
+                ->when(Schema::hasColumn('ventas', 'venta_id_legacy'), function ($q) use ($ventaId) {
                     $q->orWhere('venta_id_legacy', $ventaId);
-                }
-            })
-            ->first();
+                })
+                ->first();
+        }
 
         if (!$venta) {
             abort(404, "No se encontró la venta especificada: {$ventaId}");
@@ -518,7 +519,8 @@ class VentaPdfController extends Controller
         if (!$detalle) {
             abort(404, "No se encontró el detalle {$detalleId} para la venta {$idVentaReal}");
         }
-        return $this->boleta($idVentaReal, $detalleId);
+        //return $this->boleta($idVentaReal, $detalleId);
+        return $this->boletaPreimpresa($idVentaReal, $detalleId);
     }
 
     /**
@@ -539,5 +541,223 @@ class VentaPdfController extends Controller
             : ($venta->venta_id_legacy ?? $venta->id);
 
         return $this->ticket($idParaTicket);
+    }
+
+    /**
+     * Documento Temporal: Impresión sobre boleta física preimpresa (10.30 cm x 17.30 cm = 103mm x 173mm)
+     * Solo imprime los datos variables sin encabezados ni líneas.
+     */
+    public function boletaPreimpresa($ventaId, $detalleId)
+    {
+        // 1. Consultar la Venta (evitar comparar UUID contra columnas numéricas folio/venta_id_legacy)
+        $venta = DB::table('ventas')->where('id', $ventaId)->first();
+
+        if (!$venta && is_numeric($ventaId)) {
+            $venta = DB::table('ventas')
+                ->where('folio', $ventaId)
+                ->when(Schema::hasColumn('ventas', 'venta_id_legacy'), function ($q) use ($ventaId) {
+                    $q->orWhere('venta_id_legacy', $ventaId);
+                })
+                ->first();
+        }
+
+        if (!$venta) {
+            abort(404, "No se encontró la venta especificada: {$ventaId}");
+        }
+
+        // 2. Cargar Cliente (con respaldo vía ventas_old si no coincide el UUID) y Vendedor
+        $cliente = DB::table('clientes')->where('id', $venta->cliente_id)->first();
+        if (!$cliente && !empty($venta->venta_id_legacy) && Schema::hasTable('ventas_old')) {
+            $ventaOld = DB::table('ventas_old')->where('venta_id', $venta->venta_id_legacy)->first();
+            if ($ventaOld && !empty($ventaOld->venta_cliente)) {
+                $cliente = DB::table('clientes')->where('cliente_id', $ventaOld->venta_cliente)->first();
+            }
+        }
+
+        $vendedor = DB::table('users')
+            ->where('id', $venta->vendedor_id)
+            ->orWhere('user_id_legacy', $venta->vendedor_id)
+            ->first();
+
+        // 3. Consultar el Detalle de Venta específico con su Artículo
+        $va = DB::table('venta_detalles as vd')
+            ->select('vd.*', 'a.nombre as articulo_nombre', 'a.marca as articulo_marca', 'a.modelo as articulo_modelo')
+            ->leftJoin('articulos as a', 'vd.articulo_id', '=', 'a.id')
+            ->where('vd.id', $detalleId)
+            ->first();
+
+        if (!$va) {
+            abort(404, "No se encontró el detalle de la venta especificado.");
+        }
+
+        // Respaldo: si el JOIN por articulo_id trajo otro producto distinto al nombre_articulo guardado
+        $nombreArt = trim($va->nombre_articulo ?? $va->articulo_nombre ?? 'Artículo');
+        $marcaArt  = trim($va->articulo_marca ?? '');
+        $modeloArt = trim($va->articulo_modelo ?? '');
+
+        if (!empty($va->nombre_articulo) && !empty($va->articulo_nombre)
+            && mb_strtoupper(trim($va->nombre_articulo)) !== mb_strtoupper(trim($va->articulo_nombre))) {
+            $artReal = DB::table('articulos')
+                ->whereRaw('TRIM(UPPER(nombre)) = ?', [mb_strtoupper(trim($va->nombre_articulo))])
+                ->first();
+            if ($artReal) {
+                $marcaArt  = trim($artReal->marca ?? '');
+                $modeloArt = trim($artReal->modelo ?? '');
+            }
+        }
+
+        // 4. Datos calculados
+        $fechaCarbon = Carbon::parse($venta->fecha_venta);
+        $mesesEs = [
+            1 => 'Enero', 2 => 'Febrero', 3 => 'Marzo', 4 => 'Abril',
+            5 => 'Mayo', 6 => 'Junio', 7 => 'Julio', 8 => 'Agosto',
+            9 => 'Septiembre', 10 => 'Octubre', 11 => 'Noviembre', 12 => 'Diciembre'
+        ];
+        $diaStr  = $fechaCarbon->format('d');
+        $mesStr  = $mesesEs[(int) $fechaCarbon->format('m')];
+        $anioStr = '0' . $fechaCarbon->format('y'); // Ej: "026" para formar "2026"
+
+        $precioUnitarioNeto = max(0, floatval($va->precio_unitario) - floatval($va->descuento ?? 0));
+        $importeArticulo    = $precioUnitarioNeto * intval($va->cantidad);
+
+        $frecuencia = $venta->frecuencia_nombre ?? 'Semanal';
+        $numPagos   = max(1, intval($venta->num_pagos ?? 1));
+
+        $totalVenta    = floatval($venta->total) > 0 ? floatval($venta->total) : $importeArticulo;
+        $proporcion    = $totalVenta > 0 ? ($importeArticulo / $totalVenta) : 1;
+        $anticipoArt   = floatval($venta->anticipo ?? 0) * $proporcion;
+        $saldoArt      = max(0, $importeArticulo - $anticipoArt);
+        $abonoArticulo = $numPagos > 0 ? ($saldoArt / $numPagos) : $saldoArt;
+
+        // Folio real (evita imprimir "0" cuando folio está en 0 y el número está en venta_id_legacy)
+        $folioMostrar = (!empty($venta->folio) && (int) $venta->folio > 0)
+            ? $venta->folio
+            : ($venta->venta_id_legacy ?? $venta->id);
+
+        // 5. Configurar hoja exacta: 10.30 cm (103mm) ancho x 17.30 cm (173mm) alto
+        $pdf = new \FPDF('P', 'mm', [103, 173]);
+        $pdf->SetMargins(0, 0, 0);
+        $pdf->SetAutoPageBreak(false);
+        $pdf->AddPage();
+        $pdf->SetTextColor(0, 0, 0);
+
+        // CALIBRACIÓN VERTICAL: se mantiene -38.0 mm por el centrado de bandeja
+        $offsetY = -38.0;
+
+        // =========================================================================
+        // 1. CUENTA NÚM.
+        // =========================================================================
+        $pdf->SetFont('Courier', 'B', 10);
+        $pdf->SetXY(72, 39.2 + $offsetY);
+        $pdf->Cell(24, 4, $this->txt($folioMostrar), 0, 0, 'C');
+
+        // =========================================================================
+        // 2. FECHA: "a ___ de _________ de 2 ___" (ajustada para "2026")
+        // =========================================================================
+        $pdf->SetFont('Times', 'B', 8.5);
+        $pdf->SetXY(36.5, 47.2 + $offsetY);
+        $pdf->Cell(7, 4, $diaStr, 0, 0, 'C');
+
+        $pdf->SetXY(51.5, 47.2 + $offsetY);
+        $pdf->Cell(22, 4, $this->txt($mesStr), 0, 0, 'C');
+
+        $pdf->SetXY(86.0, 47.2 + $offsetY);
+        $pdf->Cell(12, 4, $anioStr, 0, 0, 'L');
+
+        // =========================================================================
+        // 3. CAMPOS DE CLIENTE Y GARANTÍA (bajados +1.2 mm)
+        // =========================================================================
+        $pdf->SetFont('Times', 'B', 8.5);
+
+        // Sr.
+        $pdf->SetXY(20, 53.0 + $offsetY);
+        $pdf->Cell(76, 4, $this->txt(mb_strimwidth($cliente->nombre ?? '', 0, 44, '...')), 0, 0, 'L');
+
+        // Calle
+        $pdf->SetXY(23, 58.0 + $offsetY);
+        $pdf->Cell(73, 4, $this->txt(mb_strimwidth($cliente->calle ?? '', 0, 42, '...')), 0, 0, 'L');
+
+        // Colonia
+        $pdf->SetXY(27, 63.0 + $offsetY);
+        $pdf->Cell(69, 4, $this->txt(mb_strimwidth($cliente->colonia ?? '', 0, 40, '...')), 0, 0, 'L');
+
+        // Pueblo ó Lugar
+        $pdf->SetXY(38, 68.0 + $offsetY);
+        $pdf->Cell(58, 4, $this->txt(mb_strimwidth(trim(($cliente->ciudad ?? '') . ' ' . ($cliente->estado ?? '')), 0, 34, '...')), 0, 0, 'L');
+
+        // Vendedor
+        $pdf->SetXY(30, 73.0 + $offsetY);
+        $pdf->Cell(66, 4, $this->txt($vendedor->username ?? ''), 0, 0, 'L');
+
+        // Tiempo de Garantía
+        $pdf->SetXY(45, 78.0 + $offsetY);
+        $pdf->Cell(51, 4, $this->txt('30 Días (Defectos de fábrica)'), 0, 0, 'L');
+
+        // Número de Serie
+        $pdf->SetXY(39, 88.0 + $offsetY);
+        $pdf->Cell(57, 4, $this->txt($va->numero_serie ?? 'S/N'), 0, 0, 'L');
+
+        // =========================================================================
+        // 4. TABLA DE MERCANCÍA (bajada al primer renglón, sin sobrescribir respaldo)
+        // =========================================================================
+        $descMarcaModelo = implode(' | ', array_filter([
+            $marcaArt  !== '' ? "Marca: {$marcaArt}"   : '',
+            $modeloArt !== '' ? "Modelo: {$modeloArt}" : '',
+        ]));
+
+        $renglones = [
+            [
+                'cant' => $va->cantidad,
+                'desc' => mb_strimwidth($nombreArt, 0, 30, '...'),
+                'imp'  => '$' . number_format($importeArticulo, 2),
+            ],
+            [
+                'cant' => '',
+                'desc' => mb_strimwidth($descMarcaModelo, 0, 34, '...'),
+                'imp'  => '',
+            ],
+            [
+                'cant' => '',
+                'desc' => $anticipoArt > 0 ? ('Eng: $' . number_format($anticipoArt, 2) . ' | Saldo: $' . number_format($saldoArt, 2)) : '',
+                'imp'  => '',
+            ],
+        ];
+
+        $yFilaTabla = 104.0 + $offsetY;
+        foreach ($renglones as $idx => $r) {
+            $pdf->SetFont('Times', $idx === 0 ? 'B' : '', 8);
+            // CANT. (movida a la izquierda para caer en su columna)
+            $pdf->SetXY(8.5, $yFilaTabla);
+            $pdf->Cell(11, 4.5, $this->txt($r['cant']), 0, 0, 'C');
+
+            // MERCANCIA
+            $pdf->SetXY(26, $yFilaTabla);
+            $pdf->Cell(45, 4.5, $this->txt($r['desc']), 0, 0, 'L');
+
+            // IMPORTE
+            $pdf->SetXY(72, $yFilaTabla);
+            $pdf->Cell(23, 4.5, $this->txt($r['imp']), 0, 0, 'R');
+
+            $yFilaTabla += 5.4;
+        }
+
+        // =========================================================================
+        // 5. DATOS DEL PAGARÉ INFERIOR (bajados +4.5 mm para caer sobre las líneas)
+        // =========================================================================
+        $pdf->SetFont('Times', 'B', 8.5);
+
+        // "...la cantidad de $________"
+        $pdf->SetXY(51, 132.5 + $offsetY);
+        $pdf->Cell(44, 4, '$' . number_format($saldoArt, 2), 0, 0, 'C');
+
+        // "...dicho pago lo haré en abonos de $________"
+        $pdf->SetXY(76.5, 141.3 + $offsetY);
+        $pdf->Cell(23, 4, '$' . number_format($abonoArticulo, 2), 0, 0, 'C');
+
+        // "[Semanal / Quincenal] a partir de esta fecha..."
+        $pdf->SetXY(15, 146.0 + $offsetY);
+        $pdf->Cell(25, 4, $this->txt($frecuencia), 0, 0, 'C');
+
+        return response($pdf->Output('S'), 200)->header('Content-Type', 'application/pdf');
     }
 }

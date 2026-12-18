@@ -71,8 +71,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/ventas/detalles/{id}/update-serie', [VentaController::class, 'updateNumeroSerie'])->name('ventas.detalles.update_serie');
 
     // Rutas de Boleta en formato PC y Móvil
-    Route::get('/ventas/{id}/pdf-boleta-pc/{detalleId}', [VentaPdfController::class, 'boletaPC'])->name('ventas.pdf.boleta_pc');
-    Route::get('/ventas/{id}/pdf-boleta-movil/{detalleId}', [VentaPdfController::class, 'boletaMovil'])->name('ventas.pdf.boleta_movil');
+    //Route::get('/ventas/{id}/pdf-boleta-movil/{detalleId}', [VentaPdfController::class, 'boletaMovil'])->name('ventas.pdf.boleta_movil');
     Route::post('/ventas/{id}/cambiar-estatus', [VentaController::class, 'cambiarEstatusStatus'])->name('ventas.cambiar_estatus');
     
     // Vista móvil del Cobrador (Optimizada para Offline)
@@ -149,11 +148,21 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/ventas/clientes/buscar', [VentaController::class, 'buscarClientesAjax'])->name('ventas.clientes.buscar');
    
     
-    // Dentro de Route::middleware(['auth'])->group(function () { ...
-    Route::get('/ventas/{ventaId}/pdf-boleta-pc/{detalleId}', [VentaPdfController::class, 'boleta'])
+    // TEMPORAL: Impresión sobre boletas físicas preimpresas (10.30cm x 17.30cm)
+    Route::get('/ventas/{ventaId}/pdf-boleta-pc/{detalleId}', [VentaPdfController::class, 'boletaPreimpresa'])
         ->name('ventas.pdf.boleta.pc');
 
-    Route::get('/ventas/{ventaId}/pdf-boleta-movil/{detalleId}', [VentaPdfController::class, 'ticket'])
+    Route::get('/ventas/{ventaId}/pdf-boleta-movil/{detalleId}', [VentaPdfController::class, 'boletaPreimpresa'])
         ->name('ventas.pdf.boleta.movil');
+
+    // TEMPORAL: Ajuste directo de stock para nivelación de inventario
+    Route::post('/articulos/ajustar-stock-temporal', [ArticuloController::class, 'ajustarStockTemporal'])
+    ->name('articulos.ajustar_stock_temporal');
+
+    Route::post('/ventas/{id}/calcular-porcentaje', [VentaController::class, 'calcularPorcentaje'])
+    ->name('ventas.calcular_porcentaje');
+
+    //Route::get('/ventas/{ventaId}/pdf-boleta-pc/{detalleId}', [VentaPdfController::class, 'boleta'])->name('ventas.pdf.boleta.pc');
+    //Route::get('/ventas/{ventaId}/pdf-boleta-movil/{detalleId}', [VentaPdfController::class, 'ticket'])->name('ventas.pdf.boleta.movil');
         
 });

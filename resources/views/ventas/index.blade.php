@@ -89,171 +89,204 @@
 
     <!-- TABLA GENERAL DE VENTAS -->
     <div class="card border-0 shadow-sm rounded-4 bg-white overflow-hidden">
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="table-light text-muted small text-uppercase">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light text-muted small text-uppercase">
+                <tr>
+                    <th class="ps-4 text-nowrap">N° Venta</th>
+                    <th class="text-nowrap">Fecha</th>
+                    <th class="text-nowrap">Estatus</th>
+                    <th class="text-nowrap">Cliente</th>
+                    <th class="text-nowrap">Vendedor</th>
+                    <th class="text-nowrap">T. Pago</th>
+                    <th class="text-nowrap">Artículo(s)</th>
+                    <th class="text-end text-nowrap">Precio</th>
+                    <th class="text-nowrap">Lugar</th>
+                    <th class="text-end text-nowrap">Enganche / Abonos</th>
+                    <th class="text-end text-nowrap">Total Venta</th>
+                    <th class="text-center text-nowrap">% Seteado</th>
+                    <th class="text-center text-nowrap">Valor (%)</th>
+                    <th class="text-center text-nowrap">Acción</th>
+                    <th class="text-center text-nowrap">Detalles</th>
+                    <th class="text-center text-nowrap">Historial</th>
+                    <th class="text-center text-nowrap">Editar</th>
+                    <th class="text-center pe-4 text-nowrap">Cambiar Estatus</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($ventas as $venta)
+                    @php
+                        // Cliente mapeado desde VentaController@index (cliente_obj o relación cliente)
+                        $cliente = $venta->cliente_obj ?? $venta->cliente ?? null;
+                        $nombreCliente = $cliente->nombre ?? 'Sin Cliente';
+
+                        // Lugar / Ciudad del cliente
+                        $lugar = trim($cliente->ciudad ?? $cliente->colonia ?? '');
+                        $lugarTexto = $lugar !== '' ? $lugar : 'No registrado';
+
+                        // Estatus y color de badge
+                        $estatus = $venta->status ?? 'Pendiente';
+                        $badgeEstatus = match($estatus) {
+                            'Pagado'      => 'bg-success bg-opacity-10 text-success',
+                            'Abierta'     => 'bg-info bg-opacity-10 text-info',
+                            'Eliminar'    => 'bg-danger bg-opacity-10 text-danger',
+                            'Devolucion',
+                            'Recogido',
+                            'Fuga',
+                            'Problema'    => 'bg-warning bg-opacity-10 text-warning',
+                            default       => 'bg-secondary bg-opacity-10 text-secondary',
+                        };
+
+                        // Total, enganche/abonos y primer precio unitario
+                        $totalVenta = floatval($venta->total ?? 0);
+                        $engancheAbonos = max(0, $totalVenta - floatval($venta->saldo_restante ?? $totalVenta));
+                        if ($engancheAbonos == 0 && floatval($venta->anticipo ?? 0) > 0) {
+                            $engancheAbonos = floatval($venta->anticipo);
+                        }
+
+                        $detalles = $venta->detalles ?? collect();
+                        $primerDetalle = $detalles->first();
+                        $precioUnitario = $primerDetalle ? floatval($primerDetalle->precio_unitario ?? 0) : $totalVenta;
+                    @endphp
                     <tr>
-                        <th class="ps-4">Fecha</th>
-                        <th>Cliente</th>
-                        <th>Vendedor</th>
-                        <th class="text-center">Tipo Venta</th>
-                        <th class="text-end">Total Venta</th>
-                        <th class="text-center">Estatus</th>
+                        {{-- N° Venta --}}
+                        <td class="ps-4 fw-bold text-dark text-nowrap">
+                            #{{ $venta->folio ?? $venta->venta_id_legacy ?? $venta->id }}
+                        </td>
 
-                        @if(($filtro ?? 'Abierta') === 'Abierta')
-                            @if($puedeEditarVenta)
-                                <th class="text-center">Continuar</th>
-                                <th class="text-center">Pasar a Pendiente</th>
-                            @endif
-                            @if($puedeEliminarVenta)
-                                <th class="text-center pe-4">Descartar</th>
-                            @endif
-                        @else
-                            <th class="text-center">Detalles</th>
-                            @if($puedeVerAbonos)
-                                <th class="text-center">Historial</th>
-                            @endif
-                            @if(($filtro ?? '') === 'Validar' && $puedeEditarVenta)
-                                <th class="text-center">Validar</th>
-                            @endif
-                            @if(($filtro ?? '') === 'Pendiente' && $puedeEditarVenta)
-                                <th class="text-center">Editar</th>
-                            @endif
-                            @if($puedeGestionar)
-                                <th class="text-center pe-4">Cambiar Estatus</th>
-                            @endif
-                        @endif
+                        {{-- Fecha --}}
+                        <td class="text-nowrap small text-dark">
+                            {{ !empty($venta->fecha_venta) ? \Carbon\Carbon::parse($venta->fecha_venta)->format('d / m / Y') : '-' }}
+                        </td>
+
+                        {{-- Estatus --}}
+                        <td class="text-nowrap">
+                            <span class="badge {{ $badgeEstatus }} px-3 py-1 rounded-pill fw-semibold">
+                                {{ $estatus }}
+                            </span>
+                        </td>
+
+                        {{-- Cliente --}}
+                        <td class="fw-bold text-dark" style="min-width: 170px;">
+                            {{ $nombreCliente }}
+                        </td>
+
+                        {{-- Vendedor --}}
+                        <td class="text-muted text-nowrap small">
+                            {{ strtoupper($venta->vendedor->username ?? 'S/A') }}
+                        </td>
+
+                        {{-- T. Pago --}}
+                        <td class="text-nowrap">
+                            <span class="badge bg-light text-dark border px-2 py-1 fw-semibold">
+                                {{ $venta->forma_pago ?? 'Efectivo' }}
+                            </span>
+                        </td>
+
+                        {{-- Artículo(s) --}}
+                        <td class="small" style="min-width: 190px;">
+                            @forelse($detalles as $det)
+                                <div class="text-dark">
+                                    <i class="bi bi-box text-muted me-1"></i>
+                                    {{ $det->nombre_articulo ?? ($det->articulo->nombre ?? 'Artículo') }}
+                                </div>
+                            @empty
+                                <span class="text-muted">Sin artículos</span>
+                            @endforelse
+                        </td>
+
+                        {{-- Precio --}}
+                        <td class="text-end text-nowrap text-dark">
+                            ${{ number_format($precioUnitario, 2) }}
+                        </td>
+
+                        {{-- Lugar --}}
+                        <td class="text-nowrap small text-muted">
+                            <i class="bi bi-building me-1"></i>{{ $lugarTexto }}
+                        </td>
+
+                        {{-- Enganche / Abonos --}}
+                        <td class="text-end text-nowrap fw-bold text-success">
+                            ${{ number_format($engancheAbonos, 2) }}
+                        </td>
+
+                        {{-- Total Venta --}}
+                        <td class="text-end text-nowrap fw-bold text-primary">
+                            ${{ number_format($totalVenta, 2) }}
+                        </td>
+
+                        {{-- % Seteado, Valor (%) y Botón Calcular --}}
+                        @php
+                            $porcentajeSeteado = $venta->porcentaje ?? 0;
+                            $valorPorcentaje = $venta->venta_porcentaje ?? 0;
+                        @endphp
+                        <td class="text-center text-nowrap">
+                            <form method="POST" action="{{ route('ventas.calcular_porcentaje', $venta->id) }}" id="form_pct_{{ $venta->id }}" class="d-inline-flex align-items-center justify-content-center m-0">
+                                @csrf
+                                <div class="input-group input-group-sm shadow-sm" style="width: 78px;">
+                                    <input type="number" step="0.01" min="0" max="100" name="porcentaje"
+                                        class="form-control text-center px-1 fw-bold"
+                                        value="{{ $porcentajeSeteado }}" required>
+                                    <span class="input-group-text p-1 bg-white small">%</span>
+                                </div>
+                            </form>
+                        </td>
+
+                        <td class="text-warning fw-bold text-center text-nowrap">
+                            ${{ number_format(floatval($valorPorcentaje), 2) }}
+                        </td>
+
+                        <td class="text-center text-nowrap">
+                            <button type="submit" form="form_pct_{{ $venta->id }}" class="btn btn-sm btn-primary px-3 rounded-3 shadow-sm fw-bold">
+                                <i class="bi bi-calculator me-1"></i> Calcular
+                            </button>
+                        </td>
+
+                        {{-- Últimas 3 columnas: Detalles, Historial, Cambiar Estatus --}}
+                        <td class="text-center text-nowrap">
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-3 px-3" onclick="verDetalles('{{ $venta->id }}')">
+                                <i class="bi bi-eye d-block"></i>
+                            </button>
+                        </td>
+
+                        <td class="text-center text-nowrap">
+                            <button type="button" class="btn btn-sm btn-outline-info rounded-3 px-3 text-dark" onclick="verHistorial('{{ $venta->id }}')">
+                                <i class="bi bi-clock-history d-block"></i>
+                            </button>
+                        </td>
+
+                        <td class="text-center text-nowrap">
+                            <a href="{{ route('ventas.edit', $venta->id) }}" class="btn btn-sm btn-outline-primary rounded-3 px-2" title="Editar venta">
+                                <i class="bi bi-pencil-square"></i>
+                            </a>
+                        </td>
+
+                        <td class="text-center pe-4 text-nowrap">
+                            <button type="button" class="btn btn-sm btn-primary rounded-3 px-3 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalCambiarEstatus_{{ $venta->id }}">
+                                <i class="bi bi-gear-fill me-1"></i> Cambiar
+                            </button>
+                        </td>
                     </tr>
-                </thead>
-                <tbody>
-                    @forelse($ventas as $v)
-                        <tr>
-                            <td class="ps-4">
-                                <span class="d-block text-dark fw-semibold">{{ \Carbon\Carbon::parse($v->fecha_venta)->format('d / m / Y') }}</span>
-                                <small class="text-muted">Folio #{{ $v->folio }}</small>
-                            </td>
-                            <td>
-                                <strong class="text-dark d-block">
-                                    {{ $v->cliente_obj->nombre ?? ($v->cliente->nombre ?? 'Sin Cliente Asignado') }}
-                                </strong>
-                            </td>
-                            <td class="text-muted small">
-                                {{ strtoupper($v->vendedor->username ?? 'SIN VENDEDOR') }}
-                            </td>
-                            <td class="text-center">
-                                <span class="badge {{ $v->tipo_venta === 'Credito' ? 'bg-info' : 'bg-cyan' }} text-white px-3 py-1 rounded-pill fw-bold" style="{{ $v->tipo_venta === 'Contado' ? 'background-color: #00d3f8;' : '' }}">
-                                    {{ $v->tipo_venta }}
-                                </span>
-                            </td>
-                            <td class="text-end fw-bold text-success fs-6">
-                                ${{ number_format($v->total, 2) }}
-                            </td>
-                            <td class="text-center">
-                                <span class="badge bg-light text-secondary border px-3 py-1 rounded-pill">
-                                    {{ $v->status }}
-                                </span>
-                            </td>
-
-                            @if(($filtro ?? 'Abierta') === 'Abierta')
-                                @if($puedeEditarVenta)
-                                    <td class="text-center">
-                                        <a href="{{ route('ventas.continuar', $v->id) }}" class="btn btn-sm btn-outline-primary rounded-3 px-3 fw-semibold shadow-sm">
-                                            <i class="bi bi-pencil-square me-1"></i> Abrir
-                                        </a>
-                                    </td>
-                                    <td class="text-center">
-                                        <form action="{{ route('ventas.pendiente', $v->id) }}" method="POST" class="d-inline">
-                                            @csrf
-                                            @method('PATCH')
-                                            <button type="submit" class="btn btn-sm btn-success rounded-3 px-3 fw-semibold shadow-sm">
-                                                <i class="bi bi-check-circle me-1"></i> Pasar a Pendiente
-                                            </button>
-                                        </form>
-                                    </td>
-                                @endif
-                                @if($puedeEliminarVenta)
-                                    <td class="text-center pe-4">
-                                        <form action="{{ route('ventas.descartar', $v->id) }}" method="POST" class="d-inline" onsubmit="return confirm('¿Descartar esta venta?')">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="btn btn-sm btn-outline-danger rounded-3 px-2 shadow-sm">
-                                                <i class="bi bi-trash-fill"></i>
-                                            </button>
-                                        </form>
-                                    </td>
-                                @endif
-                            @else
-                                <td class="text-center">
-                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-3 px-3 fw-semibold" onclick="verDetallesVenta('{{ $v->id }}')">
-                                        <i class="bi bi-eye me-1"></i> Ver
-                                    </button>
-                                </td>
-                                @if($puedeVerAbonos)
-                                    <td class="text-center">
-                                        <button type="button" class="btn btn-sm btn-outline-info rounded-3 px-3 fw-semibold text-dark" onclick="verHistorialPagos('{{ $v->id }}')">
-                                            <i class="bi bi-clock-history me-1"></i> Historial
-                                        </button>
-                                    </td>
-                                @endif
-                                @if(($filtro ?? '') === 'Validar' && $puedeEditarVenta)
-                                    <td class="text-center">
-                                        <form action="{{ route('ventas.pendiente', $v->id) }}" method="POST" class="d-inline" onsubmit="return confirm('¿Validar venta #{{ $v->folio }} y pasarla a Pendiente?')">
-                                            @csrf
-                                            @method('PATCH')
-                                            <button type="submit" class="btn btn-sm btn-success rounded-3 px-3 fw-semibold shadow-sm">
-                                                <i class="bi bi-check2-circle me-1"></i> Pasar a Pendiente
-                                            </button>
-                                        </form>
-                                    </td>
-                                @endif
-                                @if(($filtro ?? '') === 'Pendiente' && $puedeEditarVenta)
-                                    <td class="text-center">
-                                        @if($v->status === 'Pendiente')
-                                            <button type="button"
-                                                    class="btn btn-sm btn-outline-warning text-dark rounded-3 px-3 fw-semibold"
-                                                    title="Editar Venta"
-                                                    onclick="confirmarEdicionVenta('{{ $v->id }}', '{{ $v->folio }}')">
-                                                <i class="bi bi-pencil-square me-1"></i> Editar
-                                            </button>
-                                        @else
-                                            <span class="text-muted small">---</span>
-                                        @endif
-                                    </td>
-                                @endif
-                                @if($puedeGestionar)
-                                    <td class="text-center pe-4">
-                                        <button type="button" 
-                                                class="btn btn-sm btn-primary rounded-3 px-3 fw-semibold shadow-sm" 
-                                                onclick="abrirModalCambioEstatus('{{ $v->id }}', '{{ $v->folio }}', '{{ $v->status }}', '{{ addslashes($v->cliente->nombre ?? 'Sin Cliente') }}')">
-                                            <i class="bi bi-gear-fill me-1"></i> Cambiar
-                                        </button>
-                                    </td>
-                                @endif
-                            @endif
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="10" class="text-center text-muted py-5">
-                                <i class="bi bi-inbox fs-3 d-block mb-2 text-secondary"></i>
-                                No hay ventas que coincidan con este estatus.
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-
-        <div class="card-footer bg-white border-top py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
-            <div>
-                <small class="text-muted fw-semibold">
-                    Mostrando <strong>{{ $ventas->firstItem() ?? 0 }}</strong> al <strong>{{ $ventas->lastItem() ?? 0 }}</strong> de <strong>{{ $ventas->total() }}</strong> ventas
-                </small>
-            </div>
-            <div>
-                {{ $ventas->links('pagination::bootstrap-5') }}
-            </div>
-        </div>
+                @empty
+                    <tr>
+                        <td colspan="14" class="text-center text-muted py-4">
+                            No se encontraron ventas para el filtro seleccionado.
+                        </td>
+                    </tr>
+                @endforelse
+            </tbody>
+        </table>
     </div>
+
+    @if($ventas->hasPages())
+        <div class="card-footer bg-white border-0 py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <small class="text-muted">
+                Mostrando {{ $ventas->firstItem() }} al {{ $ventas->lastItem() }} de {{ $ventas->total() }} ventas
+            </small>
+            <div>{{ $ventas->links() }}</div>
+        </div>
+    @endif
+</div>
 
     <!-- MODAL DE ADVERTENCIA PARA EDICIÓN / CANCELACIÓN DE VENTA (SOLO PENDIENTES) -->
     @if($puedeEditarVenta)

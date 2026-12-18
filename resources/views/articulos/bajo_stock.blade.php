@@ -37,71 +37,53 @@
             <thead class="table-light text-muted small">
                 <tr>
                     <th class="ps-4">Producto</th>
-                    <th>Costo Compra</th>
-                    <th>Precio Contado</th>
-                    <th class="text-center">Stock Mínimo</th>
-                    <th class="text-center">Existencia en Almacén</th>
-                    <th class="text-end pe-4">Acción</th>
+                    <th class="text-nowrap">Costo Compra</th>
+                    <th class="text-nowrap">Precio Contado</th>
+                    <th class="text-center text-nowrap">Stock Mínimo</th>
+                    <th class="text-center text-nowrap">Existencia en Almacén</th>
+                    <th class="text-end pe-4 text-nowrap">Acciones</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse($articulosBajoStock as $art)
                     @php $stockAlmacen = $art->stock_almacen; @endphp
                     <tr>
-                        <td class="ps-4">
+                        <td class="ps-4" style="min-width: 190px;">
                             <strong class="text-dark d-block fs-6">{{ $art->nombre }}</strong>
                             <small class="text-muted">{{ $art->marca }} {{ $art->modelo ? '('.$art->modelo.')' : '' }} | Código: {{ $art->barras ?? 'S/C' }}</small>
                         </td>
-                        <td class="text-muted">${{ number_format($art->pcompra, 2) }}</td>
-                        <td class="fw-bold text-success">${{ number_format($art->pcontado, 2) }}</td>
-                        <td class="text-center fw-semibold text-secondary">{{ $art->stock_min }} pzas.</td>
-                        <td class="text-center">
+                        <td class="text-muted text-nowrap">${{ number_format($art->pcompra, 2) }}</td>
+                        <td class="fw-bold text-success text-nowrap">${{ number_format($art->pcontado, 2) }}</td>
+                        <td class="text-center fw-semibold text-secondary text-nowrap">{{ $art->stock_min }} pzas.</td>
+                        <td class="text-center text-nowrap">
                             <span class="badge bg-danger bg-opacity-10 text-danger px-3 py-2 rounded-pill fw-bold">
                                 <i class="bi bi-exclamation-circle-fill me-1"></i> {{ $stockAlmacen }} pza{{ $stockAlmacen != 1 ? 's' : '' }}
                             </span>
                         </td>
-                        <td class="text-end pe-4">
-                            <button type="button" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalSurtir_{{ $art->id }}">
-                                <i class="bi bi-plus-lg me-1"></i> Surtir
-                            </button>
+                        <td class="text-end pe-4 text-nowrap">
+                            <div class="d-inline-flex align-items-center gap-1">
+                                <button type="button" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalSurtir_{{ $art->id }}">
+                                    <i class="bi bi-plus-lg me-1"></i> Surtir
+                                </button>
+
+                                @if(auth()->user()->tienePermiso('inventory.edit'))
+                                    <a href="{{ route('articulos.edit', $art->id) }}" class="btn btn-sm btn-outline-primary rounded-circle" title="Editar">
+                                        <i class="bi bi-pencil"></i>
+                                    </a>
+                                @endif
+
+                                @if(auth()->user()->tienePermiso('inventory.delete'))
+                                    <form action="{{ route('articulos.destroy', $art->id) }}" method="POST" class="d-inline" onsubmit="return confirm('¿Eliminar artículo?');">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="btn btn-sm btn-outline-danger rounded-circle" title="Eliminar">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </form>
+                                @endif
+                            </div>
                         </td>
                     </tr>
-
-                    <!-- MODAL DE SURTIR STOCK -->
-                    <div class="modal fade" id="modalSurtir_{{ $art->id }}" tabindex="-1" aria-hidden="true">
-                        <div class="modal-dialog modal-dialog-centered modal-sm">
-                            <div class="modal-content border-0 shadow-lg rounded-4">
-                                <form action="{{ route('articulos.surtir') }}" method="POST">
-                                    @csrf
-                                    <input type="hidden" name="articulo_id" value="{{ $art->id }}">
-                                    <div class="modal-header border-0 pb-0">
-                                        <h6 class="modal-title fw-bold text-dark">
-                                            <i class="bi bi-box-arrow-in-down text-success me-2"></i>Surtir a Almacén
-                                        </h6>
-                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                    </div>
-                                    <div class="modal-body py-3">
-                                        <div class="text-muted extra-small mb-3">
-                                            <strong>{{ $art->nombre }}</strong><br>Existencia actual: {{ $stockAlmacen }} pzas.
-                                        </div>
-                                        <div class="mb-3">
-                                            <label class="form-label fw-semibold text-secondary small">Piezas a Agregar (*)</label>
-                                            <input type="number" name="cantidad_suma" class="form-control rounded-3 fw-bold" min="1" value="5" required>
-                                        </div>
-                                        <div>
-                                            <label class="form-label fw-semibold text-secondary small">Notas / Proveedor</label>
-                                            <input type="text" name="motivo" class="form-control rounded-3" placeholder="Ej. Entrada por compra">
-                                        </div>
-                                    </div>
-                                    <div class="modal-footer border-0 pt-0">
-                                        <button type="button" class="btn btn-light btn-sm rounded-pill px-3 fw-semibold text-muted" data-bs-dismiss="modal">Cancelar</button>
-                                        <button type="submit" class="btn btn-success btn-sm rounded-pill px-4 fw-bold">Agregar Stock</button>
-                                    </div>
-                                </form>
-                            </div>
-                        </div>
-                    </div>
-
                 @empty
                     <tr>
                         <td colspan="6" class="text-center text-muted py-5">
@@ -122,4 +104,42 @@
         </div>
     @endif
 </div>
+
+<!-- MODALES DE SURTIR STOCK (FUERA DE LA TABLA) -->
+@foreach($articulosBajoStock as $art)
+    @php $stockAlmacen = $art->stock_almacen; @endphp
+    <div class="modal fade" id="modalSurtir_{{ $art->id }}" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <form action="{{ route('articulos.surtir') }}" method="POST">
+                    @csrf
+                    <input type="hidden" name="articulo_id" value="{{ $art->id }}">
+                    <div class="modal-header border-0 pb-0">
+                        <h6 class="modal-title fw-bold text-dark">
+                            <i class="bi bi-box-arrow-in-down text-success me-2"></i>Surtir a Almacén
+                        </h6>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body py-3">
+                        <div class="text-muted extra-small mb-3">
+                            <strong>{{ $art->nombre }}</strong><br>Existencia actual: {{ $stockAlmacen }} pzas.
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold text-secondary small">Piezas a Agregar (*)</label>
+                            <input type="number" name="cantidad_suma" class="form-control rounded-3 fw-bold" min="1" value="5" required>
+                        </div>
+                        <div>
+                            <label class="form-label fw-semibold text-secondary small">Notas / Proveedor</label>
+                            <input type="text" name="motivo" class="form-control rounded-3" placeholder="Ej. Entrada por compra">
+                        </div>
+                    </div>
+                    <div class="modal-footer border-0 pt-0">
+                        <button type="button" class="btn btn-light btn-sm rounded-pill px-3 fw-semibold text-muted" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="submit" class="btn btn-success btn-sm rounded-pill px-4 fw-bold">Agregar Stock</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+@endforeach
 @endsection
