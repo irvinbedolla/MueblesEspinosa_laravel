@@ -120,6 +120,8 @@
         }
     </style>
 </head>
+
+
 <body>
     <!-- OVERLAY OSCURO PARA CERRAR EL MENÚ EN MÓVILES AL HACER TAP FUERA -->
     <div id="sidebar_overlay" onclick="toggleSidebar()"></div>
@@ -185,6 +187,23 @@
             </div>
         </header>
 
+        
+        {{-- BANNER DE SUPLANTACIÓN DE USUARIO --}}
+        @if(session()->has('impersonator_id'))
+            <div class="bg-warning text-dark py-2 px-3 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom border-warning-subtle">
+                <div class="small fw-bold">
+                    <i class="bi bi-eye-fill me-1"></i>
+                    Modo vista de usuario: estás navegando como <u>{{ auth()->user()->username ?? auth()->user()->name }}</u>
+                </div>
+                <form action="{{ route('impersonate.leave') }}" method="POST" class="m-0">
+                    @csrf
+                    <button type="submit" class="btn btn-sm btn-dark rounded-pill px-3 fw-bold">
+                        <i class="bi bi-box-arrow-left me-1"></i> Volver a mi cuenta Admin
+                    </button>
+                </form>
+            </div>
+        @endif
+        
         <main class="p-3 p-md-4">
             <!-- MENSAJES DE NOTIFICACIÓN GLOBAL -->
             @if(session('success'))

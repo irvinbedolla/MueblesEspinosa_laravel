@@ -242,29 +242,52 @@
                             </button>
                         </td>
 
-                        {{-- Últimas 3 columnas: Detalles, Historial, Cambiar Estatus --}}
+                        {{-- Últimas 4 columnas: Detalles, Historial, Editar, Cambiar Estatus --}}
                         <td class="text-center text-nowrap">
-                            <button type="button" class="btn btn-sm btn-outline-primary rounded-3 px-3" onclick="verDetalles('{{ $venta->id }}')">
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-3 px-3"
+                                onclick="verDetallesVenta('{{ $venta->id }}')" title="Ver detalles">
                                 <i class="bi bi-eye d-block"></i>
                             </button>
                         </td>
 
                         <td class="text-center text-nowrap">
-                            <button type="button" class="btn btn-sm btn-outline-info rounded-3 px-3 text-dark" onclick="verHistorial('{{ $venta->id }}')">
-                                <i class="bi bi-clock-history d-block"></i>
-                            </button>
+                            @if($puedeVerAbonos)
+                                <button type="button" class="btn btn-sm btn-outline-info rounded-3 px-3 text-dark"
+                                    onclick="verHistorialPagos('{{ $venta->id }}')" title="Ver historial de abonos">
+                                    <i class="bi bi-clock-history d-block"></i>
+                                </button>
+                            @else
+                                <span class="text-muted small">-</span>
+                            @endif
                         </td>
 
                         <td class="text-center text-nowrap">
-                            <a href="{{ route('ventas.edit', $venta->id) }}" class="btn btn-sm btn-outline-primary rounded-3 px-2" title="Editar venta">
-                                <i class="bi bi-pencil-square"></i>
-                            </a>
+                            @if($puedeEditarVenta)
+                                @if($estatus === 'Pendiente')
+                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-3 px-2"
+                                        onclick="confirmarEdicionVenta('{{ $venta->id }}', '{{ $venta->folio ?? $venta->venta_id_legacy ?? $venta->id }}')"
+                                        title="Editar venta">
+                                        <i class="bi bi-pencil-square"></i>
+                                    </button>
+                                @else
+                                    <a href="{{ route('ventas.edit', $venta->id) }}" class="btn btn-sm btn-outline-primary rounded-3 px-2" title="Editar venta">
+                                        <i class="bi bi-pencil-square"></i>
+                                    </a>
+                                @endif
+                            @else
+                                <span class="text-muted small">-</span>
+                            @endif
                         </td>
 
                         <td class="text-center pe-4 text-nowrap">
-                            <button type="button" class="btn btn-sm btn-primary rounded-3 px-3 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalCambiarEstatus_{{ $venta->id }}">
-                                <i class="bi bi-gear-fill me-1"></i> Cambiar
-                            </button>
+                            @if($puedeGestionar)
+                                <button type="button" class="btn btn-sm btn-primary rounded-3 px-3 fw-semibold"
+                                    onclick="abrirModalCambioEstatus('{{ $venta->id }}', '{{ $venta->folio ?? $venta->venta_id_legacy ?? $venta->id }}', '{{ $estatus }}', @js($nombreCliente))">
+                                    <i class="bi bi-gear-fill me-1"></i> Cambiar
+                                </button>
+                            @else
+                                <span class="text-muted small">-</span>
+                            @endif
                         </td>
                     </tr>
                 @empty

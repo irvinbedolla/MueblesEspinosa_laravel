@@ -103,66 +103,74 @@
                 </div>
             </div>
 
-            <!-- GRILLA DE PARÁMETROS CONFIGURABLES -->
-            <div class="row g-3">
+            <!-- GRILLA DE PARÁMETROS CONFIGURABLES (UNIFORME EN PC Y MÓVIL) -->
+            <div class="row g-2 g-md-3">
                 
                 <!-- 1. VENDEDOR -->
-                <div class="col-12 col-md-3">
-                    <div class="p-2 border rounded-3 bg-light {{ $esAdminPOS ? 'hover-card' : '' }}" {{ $esAdminPOS ? 'data-bs-toggle=modal data-bs-target=#modalVendedor' : '' }}>
-                        <small class="text-muted fw-bold d-block extra-small">
+                <div class="col-6 col-md-4 col-lg-2">
+                    <div class="p-2 px-3 border rounded-3 bg-light h-100 d-flex flex-column justify-content-center {{ $esAdminPOS ? 'hover-card' : '' }}" {{ $esAdminPOS ? 'data-bs-toggle=modal data-bs-target=#modalVendedor' : '' }}>
+                        <small class="text-muted fw-bold d-block extra-small text-nowrap">
                             Vendedor {!! $esAdminPOS ? '<i class="bi bi-pencil-fill text-primary ms-1"></i>' : '' !!}
                         </small>
                         <input type="hidden" id="input_vendedor_id" name="vendedor_id" value="{{ $vendedorIdEfectivo }}">
-                        <span class="fw-bold text-dark d-block text-truncate mt-1" id="lbl_vendedor_nombre">
+                        <span class="fw-bold text-dark d-block text-truncate mt-1 small" id="lbl_vendedor_nombre">
                             <i class="bi bi-person-badge-fill text-primary me-1"></i> {{ $vendedorNombreInit }}
                         </span>
                     </div>
                 </div>
 
                 <!-- 2. TIPO VENTA -->
-                <div class="col-6 col-md-2">
-                    <div class="p-2 border rounded-3 bg-light hover-card" data-bs-toggle="modal" data-bs-target="#modalTipoVenta">
-                        <small class="text-muted fw-bold d-block extra-small">Tipo Venta <i class="bi bi-pencil-fill text-primary ms-1"></i></small>
+                <div class="col-6 col-md-4 col-lg-2">
+                    <div class="p-2 px-3 border rounded-3 bg-light h-100 d-flex flex-column justify-content-center hover-card" data-bs-toggle="modal" data-bs-target="#modalTipoVenta">
+                        <small class="text-muted fw-bold d-block extra-small text-nowrap">
+                            Tipo Venta <i class="bi bi-pencil-fill text-primary ms-1"></i>
+                        </small>
                         <input type="hidden" id="tipo_venta" name="tipo_venta" value="{{ $tipoVentaInit }}">
-                        <span class="fw-bold text-primary d-block mt-1" id="lbl_tipo_venta">{{ $tipoVentaLabelInit }}</span>
+                        <span class="fw-bold text-primary d-block text-truncate mt-1 small" id="lbl_tipo_venta">{{ $tipoVentaLabelInit }}</span>
                     </div>
                 </div>
 
                 <!-- 3. FECHA VENTA -->
-                <div class="col-6 col-md-2">
-                    <div class="p-2 border rounded-3 bg-light {{ $puedeCambiarFecha ? 'hover-card' : '' }}" {{ $puedeCambiarFecha ? 'data-bs-toggle=modal data-bs-target=#modalFechaVenta' : '' }}>
-                        <small class="text-muted fw-bold d-block extra-small">
+                <div class="col-6 col-md-4 col-lg-2">
+                    <div class="p-2 px-3 border rounded-3 bg-light h-100 d-flex flex-column justify-content-center {{ $puedeCambiarFecha ? 'hover-card' : '' }}" {{ $puedeCambiarFecha ? 'data-bs-toggle=modal data-bs-target=#modalFechaVenta' : '' }}>
+                        <small class="text-muted fw-bold d-block extra-small text-nowrap">
                             Fecha Venta {!! $puedeCambiarFecha ? '<i class="bi bi-pencil-fill text-primary ms-1"></i>' : '<i class="bi bi-lock-fill text-secondary ms-1"></i>' !!}
                         </small>
                         <input type="hidden" id="input_fecha_venta" name="fecha_venta" value="{{ $fechaVentaInit }}">
-                        <span class="fw-semibold text-dark d-block mt-1" id="lbl_fecha_venta"><i class="bi bi-calendar-event me-1"></i> {{ $fechaVentaLabelInit }}</span>
+                        <span class="fw-semibold text-dark d-block text-nowrap mt-1 small" id="lbl_fecha_venta">
+                            <i class="bi bi-calendar-event me-1"></i> {{ $fechaVentaLabelInit }}
+                        </span>
                     </div>
                 </div>
 
                 <!-- 4. FORMA PAGO -->
-                <div class="col-6 col-md-2">
-                    <div class="p-2 border rounded-3 bg-light hover-card" data-bs-toggle="modal" data-bs-target="#modalFormaPago">
-                        <small class="text-muted fw-bold d-block extra-small">Forma Pago <i class="bi bi-pencil-fill text-primary ms-1"></i></small>
+                <div class="col-6 col-md-4 col-lg-2">
+                    <div class="p-2 px-3 border rounded-3 bg-light h-100 d-flex flex-column justify-content-center hover-card" data-bs-toggle="modal" data-bs-target="#modalFormaPago">
+                        <small class="text-muted fw-bold d-block extra-small text-nowrap">
+                            Forma Pago <i class="bi bi-pencil-fill text-primary ms-1"></i>
+                        </small>
                         <input type="hidden" id="input_forma_pago" name="forma_pago" value="{{ $formaPagoInit }}">
-                        <span class="fw-semibold text-dark d-block mt-1" id="lbl_forma_pago">{{ $formaPagoLabelInit }}</span>
+                        <span class="fw-semibold text-dark d-block text-truncate mt-1 small" id="lbl_forma_pago">{{ $formaPagoLabelInit }}</span>
                     </div>
                 </div>
 
                 <!-- 5. ANTICIPO -->
-                <div class="col-6 col-md-1">
-                    <div class="p-2 border rounded-3 bg-light hover-card" data-bs-toggle="modal" data-bs-target="#modalAnticipo">
-                        <small class="text-muted fw-bold d-block extra-small">Anticipo</small>
+                <div class="col-6 col-md-4 col-lg-2">
+                    <div class="p-2 px-3 border rounded-3 bg-light h-100 d-flex flex-column justify-content-center hover-card" data-bs-toggle="modal" data-bs-target="#modalAnticipo">
+                        <small class="text-muted fw-bold d-block extra-small text-nowrap">
+                            Anticipo <i class="bi bi-pencil-fill text-success ms-1"></i>
+                        </small>
                         <input type="hidden" id="anticipo" name="anticipo" value="{{ $anticipoInit }}">
-                        <span class="fw-bold text-success d-block mt-1" id="lbl_anticipo">${{ $anticipoInit > 0 ? number_format($anticipoInit, 2) : '0' }}</span>
+                        <span class="fw-bold text-success d-block text-nowrap mt-1 small" id="lbl_anticipo">${{ $anticipoInit > 0 ? number_format($anticipoInit, 2) : '0.00' }}</span>
                     </div>
                 </div>
 
                 <!-- 6. CLIENTE -->
-                <div class="col-12 col-md-2">
-                    <div class="p-2 border rounded-3 bg-light hover-card" data-bs-toggle="modal" data-bs-target="#modalBuscarCliente">
-                        <small class="text-muted fw-bold d-block extra-small">Cliente (*)</small>
+                <div class="col-6 col-md-4 col-lg-2">
+                    <div class="p-2 px-3 border rounded-3 bg-light h-100 d-flex flex-column justify-content-center hover-card" data-bs-toggle="modal" data-bs-target="#modalBuscarCliente">
+                        <small class="text-muted fw-bold d-block extra-small text-nowrap">Cliente (*)</small>
                         <input type="hidden" id="input_cliente_id" name="cliente_id" value="{{ $clienteIdInit }}" required>
-                        <span class="fw-bold {{ $clienteIdInit ? 'text-dark' : 'text-danger' }} d-block text-truncate mt-1" id="lbl_cliente_nombre">
+                        <span class="fw-bold {{ $clienteIdInit ? 'text-dark' : 'text-danger' }} d-block text-truncate mt-1 small" id="lbl_cliente_nombre">
                             @if($clienteIdInit)
                                 <i class="bi bi-person-check-fill text-success me-1"></i> {{ $clienteNombreInit }}
                             @else
@@ -172,22 +180,22 @@
                     </div>
                 </div>
 
-                <!-- 7. CATÁLOGOS -->
-                <div class="col-12 col-md-2">
-                    <div class="p-2 border rounded-3 bg-light hover-card" data-bs-toggle="modal" data-bs-target="#modalCatalogo">
-                        <small class="text-muted fw-bold d-block extra-small">Catálogo</small>
-                        <span class="fw-bold text-primary d-block mt-1">
-                            <i class="bi bi-box-seam-fill me-1"></i> Ver Productos (<span id="lbl_cant_articulos">{{ count($articulosEnStock) }}</span>)
+                <!-- 7. CATÁLOGO -->
+                <div class="col-6 col-md-4 col-lg-2">
+                    <div class="p-2 px-3 border rounded-3 bg-light h-100 d-flex flex-column justify-content-center hover-card" data-bs-toggle="modal" data-bs-target="#modalCatalogo">
+                        <small class="text-muted fw-bold d-block extra-small text-nowrap">Catálogo</small>
+                        <span class="fw-bold text-primary d-block text-truncate mt-1 small">
+                            <i class="bi bi-box-seam-fill me-1"></i> Productos (<span id="lbl_cant_articulos">{{ count($articulosEnStock) }}</span>)
                         </span>
                     </div>
                 </div>
 
                 <!-- 8. COBRADOR -->
-                <div class="col-6 col-md-2 campo-credito">
-                    <div class="p-2 border rounded-3 bg-light border-warning hover-card" data-bs-toggle="modal" data-bs-target="#modalBuscarCobrador">
-                        <small class="text-muted fw-bold d-block extra-small">Cobrador Asignado</small>
+                <div class="col-6 col-md-4 col-lg-2 campo-credito">
+                    <div class="p-2 px-3 border rounded-3 bg-light border-warning h-100 d-flex flex-column justify-content-center hover-card" data-bs-toggle="modal" data-bs-target="#modalBuscarCobrador">
+                        <small class="text-muted fw-bold d-block extra-small text-nowrap">Cobrador Asignado</small>
                         <input type="hidden" id="input_cobrador_id" name="cobrador_id" value="{{ $cobradorIdInit }}">
-                        <span class="fw-bold {{ $cobradorIdInit ? 'text-dark' : 'text-danger' }} d-block text-truncate mt-1" id="lbl_cobrador_nombre">
+                        <span class="fw-bold {{ $cobradorIdInit ? 'text-dark' : 'text-danger' }} d-block text-truncate mt-1 small" id="lbl_cobrador_nombre">
                             @if($cobradorIdInit)
                                 <i class="bi bi-check-circle-fill text-success me-1"></i> {{ $cobradorNombreInit }}
                             @else
@@ -198,38 +206,40 @@
                 </div>
 
                 <!-- 9. FRECUENCIA -->
-                <div class="col-6 col-md-2 campo-credito">
-                    <div class="p-2 border rounded-3 bg-warning bg-opacity-10 border-warning hover-card" data-bs-toggle="modal" data-bs-target="#modalFrecuencia">
-                        <small class="text-muted fw-bold d-block extra-small">Frecuencia</small>
+                <div class="col-6 col-md-4 col-lg-2 campo-credito">
+                    <div class="p-2 px-3 border rounded-3 bg-warning bg-opacity-10 border-warning h-100 d-flex flex-column justify-content-center hover-card" data-bs-toggle="modal" data-bs-target="#modalFrecuencia">
+                        <small class="text-muted fw-bold d-block extra-small text-nowrap">Frecuencia</small>
                         <input type="hidden" id="frecuencia_nombre" name="frecuencia_nombre" value="{{ $frecuenciaInit }}">
-                        <span class="fw-bold text-dark d-block mt-1" id="lbl_frecuencia">{{ $frecuenciaInit }}</span>
+                        <span class="fw-bold text-dark d-block text-truncate mt-1 small" id="lbl_frecuencia">{{ $frecuenciaInit }}</span>
                     </div>
                 </div>
 
                 <!-- 10. PAGOS -->
-                <div class="col-6 col-md-1 campo-credito">
-                    <div class="p-2 border rounded-3 bg-warning bg-opacity-10 border-warning hover-card" data-bs-toggle="modal" data-bs-target="#modalPagos">
-                        <small class="text-muted fw-bold d-block extra-small">Pagos</small>
+                <div class="col-6 col-md-4 col-lg-2 campo-credito">
+                    <div class="p-2 px-3 border rounded-3 bg-warning bg-opacity-10 border-warning h-100 d-flex flex-column justify-content-center hover-card" data-bs-toggle="modal" data-bs-target="#modalPagos">
+                        <small class="text-muted fw-bold d-block extra-small text-nowrap">Pagos (Meses)</small>
                         <input type="hidden" id="num_pagos" name="num_pagos" value="{{ $numPagosInit }}">
-                        <span class="fw-bold text-dark d-block text-center mt-1" id="lbl_num_pagos">{{ $numPagosInit }}</span>
+                        <span class="fw-bold text-dark d-block text-nowrap mt-1 small" id="lbl_num_pagos">{{ $numPagosInit }}</span>
                     </div>
                 </div>
 
                 <!-- 11. 1ER PAGO -->
-                <div class="col-6 col-md-2 campo-credito">
-                    <div class="p-2 border rounded-3 bg-warning bg-opacity-10 border-warning hover-card" data-bs-toggle="modal" data-bs-target="#modalPrimerPago">
-                        <small class="text-muted fw-bold d-block extra-small">1er Pago</small>
+                <div class="col-6 col-md-4 col-lg-2 campo-credito">
+                    <div class="p-2 px-3 border rounded-3 bg-warning bg-opacity-10 border-warning h-100 d-flex flex-column justify-content-center hover-card" data-bs-toggle="modal" data-bs-target="#modalPrimerPago">
+                        <small class="text-muted fw-bold d-block extra-small text-nowrap">1er Pago</small>
                         <input type="hidden" id="input_fecha_primer_pago" name="fecha_primer_pago" value="{{ $primerPagoInit }}">
-                        <span class="fw-bold text-dark d-block mt-1" id="lbl_fecha_primer_pago"><i class="bi bi-calendar-check me-1"></i> {{ $primerPagoLabelInit }}</span>
+                        <span class="fw-bold text-dark d-block text-nowrap mt-1 small" id="lbl_fecha_primer_pago">
+                            <i class="bi bi-calendar-check me-1"></i> {{ $primerPagoLabelInit }}
+                        </span>
                     </div>
                 </div>
 
-                <!-- 12. DÍA SELECCIÓN -->
-                <div class="col-6 col-md-1 campo-credito">
-                    <div class="p-2 border rounded-3 bg-warning bg-opacity-10 border-warning hover-card" data-bs-toggle="modal" data-bs-target="#modalDiaCobro">
-                        <small class="text-muted fw-bold d-block extra-small">Día</small>
+                <!-- 12. DÍA DE COBRO -->
+                <div class="col-6 col-md-4 col-lg-2 campo-credito">
+                    <div class="p-2 px-3 border rounded-3 bg-warning bg-opacity-10 border-warning h-100 d-flex flex-column justify-content-center hover-card" data-bs-toggle="modal" data-bs-target="#modalDiaCobro">
+                        <small class="text-muted fw-bold d-block extra-small text-nowrap">Día de Cobro</small>
                         <input type="hidden" id="input_dia_semana" name="dia_semana" value="{{ $diaSemanaInit }}">
-                        <span class="fw-bold text-dark d-block text-center mt-1" id="lbl_dia_semana">{{ $diaSemanaInit }}</span>
+                        <span class="fw-bold text-dark d-block text-nowrap mt-1 small" id="lbl_dia_semana">{{ $diaSemanaInit }}</span>
                     </div>
                 </div>
 
@@ -306,6 +316,7 @@
         <form id="form_cancelar_eliminar_venta" action="{{ route('ventas.cambiar_estatus', $ventaEditar->id) }}" method="POST" class="d-none">
             @csrf
             <input type="hidden" name="nuevo_estatus" value="Eliminar">
+            <input type="hidden" name="redirect_to" value="{{ route('ventas.index', ['filtro' => 'Eliminar']) }}">
         </form>
     @endif
 </div>
@@ -693,28 +704,57 @@
         });
     }
 
+    function debeConservarPrecios() {
+        if (!esEdicionVenta) return false;
+        const sel = document.getElementById('select_politica_precios');
+        return sel ? (sel.value === 'conservar') : true;
+    }
+
     // Resuelve el precio unitario respetando la elección en Modo Edición (Conservar vs Actualizar)
     function obtenerPrecioUnitarioItem(item, tipo, meses) {
-        const politica = document.getElementById('select_politica_precios')?.value || 'actualizar';
-
-        if (esEdicionVenta && politica === 'conservar' && item.es_item_original && item.precio_original !== undefined) {
-            return parseFloat(item.precio_original);
+        // 1. Si el usuario editó manualmente el precio en la venta, se respeta siempre
+        if (item.precio_personalizado !== null && item.precio_personalizado !== undefined && !isNaN(item.precio_personalizado)) {
+            return parseFloat(item.precio_personalizado);
         }
 
-        let precioUnitario = parseFloat(item.pcontado);
-
-        if (tipo === 'Credito') {
-            const precioMesObj = (item.precios_credito || []).find(p => p.meses === meses);
-            if (precioMesObj) {
-                precioUnitario = parseFloat(precioMesObj.precio_total);
-            } else {
-                const utilidades = { 1:40, 2:35, 3:30, 4:25, 5:20, 6:15, 7:10, 8:5, 9:0, 10:0, 11:0, 12:0 };
-                const pct = utilidades[meses] || 0;
-                precioUnitario = parseFloat(item.pcompra) + (parseFloat(item.pcompra) * (pct / 100));
-            }
+        // 2. Si está en modo edición y el selector está en "Conservar precios de esta venta"
+        const precioHist = parseFloat(item.precio_unitario_original ?? item.precio_original ?? 0);
+        if (debeConservarPrecios() && precioHist > 0) {
+            return precioHist;
         }
 
-        return precioUnitario;
+        // 3. Precio de Contado
+        if (tipo !== 'Credito') {
+            return parseFloat(item.pcontado || 0);
+        }
+
+        // 4. Precio de Crédito (regla exacta por meses)
+        const mesesNum = parseInt(meses, 10) || 1;
+        const pcredito = parseFloat(item.pcredito || 0);
+
+        // A partir del mes 9 ya NO aplica descuento: es siempre el Precio Crédito Base
+        if (mesesNum >= 9) {
+            return pcredito > 0 ? pcredito : parseFloat(item.pcontado || 0);
+        }
+
+        // Del mes 1 al 8: aplica descuento sobre pcredito (40% en mes 1 hasta 5% en mes 8)
+        const descuentos = {
+            1: 40,
+            2: 35,
+            3: 30,
+            4: 25,
+            5: 20,
+            6: 15,
+            7: 10,
+            8: 5
+        };
+
+        if (pcredito > 0 && descuentos[mesesNum] !== undefined) {
+            const pct = descuentos[mesesNum];
+            return Math.round((pcredito * (1 - pct / 100)) * 100) / 100;
+        }
+
+        return pcredito > 0 ? pcredito : parseFloat(item.pcontado || 0);
     }
 
     function setVendedor(id, nombre) {
@@ -911,15 +951,17 @@
             carrito.push({
                 id: art.id,
                 nombre: art.nombre,
-                pcompra: parseFloat(art.pcompra),
-                pcontado: parseFloat(art.pcontado),
-                precio_original: parseFloat(art.pcontado),
-                es_item_original: false,
+                pcompra: parseFloat(art.pcompra || 0),
+                pcontado: parseFloat(art.pcontado || 0),
+                pcredito: parseFloat(art.pcredito || 0),
                 precios_credito: art.precios || [],
                 cantidad: 1,
                 n_serie: '',
                 descuento: 0,
-                stock_max: art.stock_vendedor
+                stock_max: art.stock_vendedor,
+                es_item_original: false,
+                precio_original: 0,
+                precio_personalizado: null
             });
         }
 
@@ -946,7 +988,10 @@
             const descuento = parseFloat(item.descuento) || 0;
             const subtotal = (precioUnitario * item.cantidad) - descuento;
 
-            const conservaHistorico = (esEdicionVenta && politica === 'conservar' && item.es_item_original);
+            // 👇 Deben ir AQUÍ ADENTRO, porque aquí sí existe "item"
+            const tienePrecioOrig = parseFloat(item.precio_unitario_original ?? item.precio_original ?? 0) > 0;
+            const conservaHistorico = (esEdicionVenta && politica === 'conservar' && tienePrecioOrig);
+
             const badgePrecio = esEdicionVenta
                 ? (conservaHistorico
                     ? `<span class="badge bg-info bg-opacity-10 text-dark border border-info ms-1" style="font-size:0.68rem;">Precio original</span>`
@@ -984,7 +1029,15 @@
                                value="${descuento}" 
                                ${puedeDescontarPOS ? `oninput="actualizarDescuento(${index}, this.value)"` : 'readonly title="Sin permiso para aplicar descuentos"'}>
                     </td>
-                    <td class="text-end fw-semibold">${formatoMoneda(precioUnitario)}</td>
+                    <td class="text-end" style="min-width: 120px;">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text">$</span>
+                            <input type="number" step="0.01" min="0"
+                                class="form-control text-end fw-semibold"
+                                value="${precioUnitario.toFixed(2)}"
+                                onchange="actualizarPrecioUnitario(${index}, this.value)">
+                        </div>
+                    </td>
                     <td class="text-end pe-4 fw-bold text-primary">${formatoMoneda(subtotal)}</td>
                 </tr>
             `;
@@ -1009,6 +1062,15 @@
         if (!puedeDescontarPOS) return;
         carrito[index].descuento = parseFloat(val) || 0;
         recalcularPreciosTabla();
+    }
+
+    function actualizarPrecioUnitario(index, val) {
+        const nuevoPrecio = parseFloat(val);
+        if (!isNaN(nuevoPrecio) && nuevoPrecio >= 0) {
+            carrito[index].precio_personalizado = nuevoPrecio;
+            carrito[index].precio_original = nuevoPrecio;
+            recalcularPreciosTabla();
+        }
     }
 
     function eliminarItem(index) {
@@ -1230,9 +1292,12 @@
         modalResumen.show();
     }
 
-    function enviarVentaBD() {
-        if (ventaFinalizadaExitosamente) return;
+    let enviandoVentaBD = false;
 
+    function enviarVentaBD() {
+        if (ventaFinalizadaExitosamente || enviandoVentaBD) return;
+
+        enviandoVentaBD = true;
         const btnAceptar = document.getElementById('btn_confirmar_guardar');
         const footerModal = document.querySelector('#modalResumenVenta .modal-footer');
 
@@ -1278,12 +1343,14 @@
                     `;
                 }
             } else {
+                enviandoVentaBD = false;
                 alert('❌ Error: ' + data.message);
                 btnAceptar.disabled = false;
                 btnAceptar.innerHTML = esEdicionVenta ? '<i class="bi bi-check-lg me-1"></i> Guardar Cambios' : '<i class="bi bi-check-lg me-1"></i> Aceptar Venta';
             }
         })
         .catch(err => {
+            enviandoVentaBD = false;
             ocultarOverlaysCarga();
             console.error(err);
             alert('❌ Ocurrió un error inesperado al procesar la venta.');

@@ -73,35 +73,47 @@ class VentaController extends Controller
 
     /**
      * Guarda la venta en BD, descuenta inventario y genera movimientos en Kardex.
-    */
+     * Incluye doble candado anti-duplicados (Cache::lock + validación en BD).
+     */
     public function store(Request $request)
     {
         $request->validate([
-            'cliente_id' => 'required|exists:clientes,id',
-            'vendedor_id' => 'required|exists:users,id',
-            'tipo_venta' => 'required|in:Contado,Credito',
-            'articulos' => 'required|array|min:1',
-            'articulos.*.id' => 'required|exists:articulos,id',
-            'articulos.*.cantidad' => 'required|integer|min:1',
+            'cliente_id'                  => 'required|exists:clientes,id',
+            'vendedor_id'                 => 'required|exists:users,id',
+            'tipo_venta'                  => 'required|in:Contado,Credito',
+            'articulos'                   => 'required|array|min:1',
+            'articulos.*.id'              => 'required|exists:articulos,id',
+            'articulos.*.cantidad'        => 'required|integer|min:1',
             'articulos.*.precio_unitario' => 'required|numeric',
         ]);
+
+        $fechaVenta = $request->fecha_venta ?? date('Y-m-d');
+
+        // Normalizar firma de artículos entrantes: "articulo_id:cantidad|articulo_id:cantidad"
+        $firmaNueva = collect($request->articulos)
+            ->groupBy('id')
+            ->map(fn ($items, $artId) => $artId . ':' . $items->sum('cantidad'))
+            ->sortKeys()
+            ->values()
+            ->implode('|');
+
+        // CANDADO 1: Lock atómico (evita clics simultáneos por internet lento)
+        $lockKey = 'venta_lock_' . md5(
+            auth()->id() . '|' . $request->cliente_id . '|' . $fechaVenta . '|' . $firmaNueva
+        );
+        $lock = \Illuminate\Support\Facades\Cache::lock($lockKey, 15);
+
+        if (!$lock->get()) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => '⏳ Ya se está procesando esta venta. Por favor espera un momento y no presiones de nuevo.'
+            ], 429);
+        }
 
         try {
             DB::beginTransaction();
 
-            $fechaVenta = $request->fecha_venta ?? date('Y-m-d');
-
-            // =========================================================================
-            // CANDADO ANTI-DUPLICADOS: Validar Cliente + Fecha + Artículos y Cantidades
-            // =========================================================================
-            // Normalizar firma de artículos entrantes: "articulo_id:cantidad|articulo_id:cantidad"
-            $firmaNueva = collect($request->articulos)
-                ->groupBy('id')
-                ->map(fn ($items, $artId) => $artId . ':' . $items->sum('cantidad'))
-                ->sortKeys()
-                ->values()
-                ->implode('|');
-
+            // CANDADO 2: Validar Cliente + Fecha + Artículos y Cantidades en BD
             $ventasMismoDiaCliente = Venta::with('detalles')
                 ->where('cliente_id', $request->cliente_id)
                 ->whereDate('fecha_venta', $fechaVenta)
@@ -125,7 +137,7 @@ class VentaController extends Controller
                     ], 422);
                 }
             }
-            
+
             // 1. Obtener de forma atómica y segura el siguiente folio consecutivo
             $ultimoFolio = DB::table('ventas')->lockForUpdate()->max('folio');
             $folio = ($ultimoFolio && $ultimoFolio >= 1000) ? ($ultimoFolio + 1) : 1001;
@@ -134,7 +146,6 @@ class VentaController extends Controller
             $montoTotal      = floatval($request->total ?? 0);
             $subtotal        = floatval($request->subtotal ?? $montoTotal);
             $saldoRestante   = max(0, $montoTotal - $montoAnticipo);
-            $fechaVenta      = $request->fecha_venta ?? date('Y-m-d');
             $fechaPrimerPago = $request->fecha_primer_pago ?? date('Y-m-d', strtotime('+7 days'));
 
             // 2. Determinar el estatus real según la naturaleza de la transacción
@@ -145,28 +156,28 @@ class VentaController extends Controller
 
             // 3. Crear el registro de la Venta con Folio Único
             $venta = new Venta();
-            $venta->folio = $folio;
-            $venta->cliente_id = $request->cliente_id;
-            $venta->vendedor_id = $request->vendedor_id;
-            $venta->cobrador_id = $request->cobrador_id ?? null;
-            $venta->tipo_venta = $request->tipo_venta;
-            $venta->fecha_venta = $fechaVenta;
-            $venta->hora_venta = date('H:i:s');
-            $venta->forma_pago = $request->forma_pago ?? 'Efectivo';
-            $venta->subtotal = $subtotal;
-            $venta->total = $montoTotal;
-            $venta->anticipo = $montoAnticipo;
-            $venta->saldo_restante = $saldoRestante;
+            $venta->folio             = $folio;
+            $venta->cliente_id        = $request->cliente_id;
+            $venta->vendedor_id       = $request->vendedor_id;
+            $venta->cobrador_id       = $request->cobrador_id ?? null;
+            $venta->tipo_venta        = $request->tipo_venta;
+            $venta->fecha_venta       = $fechaVenta;
+            $venta->hora_venta        = date('H:i:s');
+            $venta->forma_pago        = $request->forma_pago ?? 'Efectivo';
+            $venta->subtotal          = $subtotal;
+            $venta->total             = $montoTotal;
+            $venta->anticipo          = $montoAnticipo;
+            $venta->saldo_restante    = $saldoRestante;
             $venta->frecuencia_nombre = $request->frecuencia_nombre ?? 'Semanal';
-            $venta->frecuencia_dias = ($request->frecuencia_nombre === 'Quincenal') ? 15 : (($request->frecuencia_nombre === 'Mensual') ? 30 : 7);
-            $venta->num_pagos = $request->num_pagos ?? 1;
-            $venta->pago_cuota = $request->cuota_pago ?? 0;
+            $venta->frecuencia_dias   = ($request->frecuencia_nombre === 'Quincenal') ? 15 : (($request->frecuencia_nombre === 'Mensual') ? 30 : 7);
+            $venta->num_pagos         = $request->num_pagos ?? 1;
+            $venta->pago_cuota        = $request->cuota_pago ?? 0;
 
             // Fechas de cobranza
             $venta->fecha_primer_pago = $fechaPrimerPago;
             $venta->fecha_final_pago  = $fechaPrimerPago;
             $venta->dia_semana        = $request->dia_semana ?? null;
-            
+
             // Asignación explícita del estatus
             $venta->status = $estatusVenta;
             $venta->save();
@@ -199,21 +210,23 @@ class VentaController extends Controller
             // 5. Procesar los artículos de la venta
             foreach ($request->articulos as $item) {
                 $articuloBD = \App\Models\Articulo::find($item['id']);
+
                 $detalle = new VentaDetalle();
-                $detalle->venta_id = $venta->id;
-                $detalle->articulo_id = $item['id'];
-                $detalle->cantidad = $item['cantidad'];
-                $detalle->numero_serie = $item['n_serie'] ?? null;
+                $detalle->venta_id        = $venta->id;
+                $detalle->articulo_id     = $item['id'];
+                $detalle->cantidad        = $item['cantidad'];
+                $detalle->numero_serie    = $item['n_serie'] ?? null;
                 $detalle->precio_unitario = $item['precio_unitario'];
-                $detalle->descuento = $item['descuento'] ?? 0;
-                $detalle->subtotal = $item['subtotal'];
+                $detalle->descuento       = $item['descuento'] ?? 0;
+                $detalle->subtotal        = $item['subtotal'];
                 $detalle->nombre_articulo = $articuloBD ? $articuloBD->nombre : 'Sin Nombre';
                 $detalle->save();
 
                 // Descontar inventario
                 $stock = InventarioStock::where('user_id', $vendedorId)
-                              ->where('articulo_id', $item['id'])
-                              ->first();
+                    ->where('articulo_id', $item['id'])
+                    ->where('cantidad', '>', 0)
+                    ->first();
 
                 $stockAnterior = $stock ? $stock->cantidad : 0;
                 $nuevoStock = max(0, $stockAnterior - $item['cantidad']);
@@ -221,11 +234,6 @@ class VentaController extends Controller
                 if ($stock) {
                     $stock->cantidad = $nuevoStock;
 
-                    if (Schema::hasColumn('inventario_stock', 'condicion')) {
-                        $stock->condicion = 'Vendido';
-                    } elseif (Schema::hasColumn('inventario_stock', 'status')) {
-                        $stock->status = 'Vendido';
-                    }
 
                     if (Schema::hasColumn('inventario_stock', 'numero_venta')) {
                         $stock->numero_venta = $venta->folio;
@@ -235,23 +243,23 @@ class VentaController extends Controller
 
                 // Kardex
                 $kardex = new Kardex();
-                $kardex->articulo_id = $item['id'];
-                $kardex->user_id = $vendedorId;
+                $kardex->articulo_id     = $item['id'];
+                $kardex->user_id         = $vendedorId;
                 $kardex->tipo_movimiento = 'SALIDA_VENTA';
-                $kardex->cantidad = $item['cantidad'];
-                $kardex->stock_anterior = $stockAnterior;
-                $kardex->stock_nuevo = $nuevoStock;
-                $kardex->tipo_movimiento = "Venta Folio #" . $venta->folio;
-                $kardex->observaciones = "Salida por venta realizada en POS";
+                $kardex->cantidad        = $item['cantidad'];
+                $kardex->stock_anterior  = $stockAnterior;
+                $kardex->stock_nuevo     = $nuevoStock;
+                $kardex->referencia      = "Venta Folio #" . $venta->folio;
+                $kardex->observaciones   = "Salida por venta realizada en POS";
                 $kardex->save();
             }
 
             DB::commit();
 
             return response()->json([
-                'status' => 'success',
-                'message' => '¡Venta registrada exitosamente!',
-                'folio' => $venta->folio,
+                'status'   => 'success',
+                'message'  => '¡Venta registrada exitosamente!',
+                'folio'    => $venta->folio,
                 'venta_id' => $venta->id,
                 'detalles' => VentaDetalle::where('venta_id', $venta->id)->pluck('id')
             ]);
@@ -259,9 +267,11 @@ class VentaController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
             return response()->json([
-                'status' => 'error',
+                'status'  => 'error',
                 'message' => 'Ocurrió un error al procesar la venta: ' . $e->getMessage()
             ], 500);
+        } finally {
+            optional($lock)->release();
         }
     }
 
@@ -280,6 +290,7 @@ class VentaController extends Controller
         // Iniciar consulta base
         $query = DB::table('ventas as v')
             ->select('v.*')
+            ->orderBy('v.fecha_venta', 'desc')
             ->orderBy('v.created_at', 'desc');
 
         // 1. FILTRADO POR ESTATUS SEGÚN PESTAÑA SELECCIONADA
@@ -535,7 +546,7 @@ class VentaController extends Controller
     /**
      * Procesa el cambio de estatus de una venta y gestiona inventario/kardex/condición
      */
-public function cambiarEstatusStatus(Request $request, $id)
+    public function cambiarEstatusStatus(Request $request, $id)
     {
         $request->validate([
             'nuevo_estatus' => 'required|string',
@@ -777,7 +788,17 @@ public function cambiarEstatusStatus(Request $request, $id)
                 $venta->save();
             });
 
-            return redirect()->back()->with('success', "Estatus de venta y control de inventario actualizados correctamente.");
+            if ($request->filled('redirect_to')) {
+                return redirect($request->input('redirect_to'))
+                    ->with('success', "Estatus de venta y control de inventario actualizados correctamente.");
+            }
+
+            if ($nuevoEstatus === 'Eliminar') {
+                return redirect()->route('ventas.index', ['filtro' => 'Eliminar'])
+                    ->with('success', "Venta eliminada y mercancía devuelta al inventario correctamente.");
+            }
+
+            return redirect()->back()->with('success', "Estatus de venta y control de inventario actualizados correctamente.");;
 
         } catch (\Exception $e) {
             return redirect()->back()->with('error', "❌ Ocurrió un inconveniente: " . $e->getMessage());
@@ -1172,19 +1193,26 @@ public function cambiarEstatusStatus(Request $request, $id)
         // Carrito inicial con los detalles actuales de la venta (conservando el precio histórico)
         $carritoInicial = $ventaEditar->detalles->map(function ($det) use ($articulosEnStock) {
             $artStock = $articulosEnStock->firstWhere('id', $det->articulo_id);
-            $artModel = $det->articulo;
+
+            // Consulta directa por UUID exacto para evitar colisiones de relación Eloquent
+            $artBD = DB::table('articulos')->where('id', (string) $det->articulo_id)->first();
+            $preciosBD = DB::table('articulo_precios')
+                ->where('articulo_id', (string) $det->articulo_id)
+                ->orderBy('meses')
+                ->get();
+
             return [
-                'id'               => $det->articulo_id,
-                'nombre'           => $det->nombre_articulo ?? ($artModel->nombre ?? 'Artículo'),
-                'pcompra'          => floatval($artModel->pcompra ?? 0),
-                'pcontado'         => floatval($artModel->pcontado ?? $det->precio_unitario),
-                'precio_original'  => floatval($det->precio_unitario),
-                'es_item_original' => true,
-                'precios_credito'  => $artModel ? $artModel->precios : [],
-                'cantidad'         => (int) $det->cantidad,
-                'n_serie'          => $det->numero_serie ?? '',
-                'descuento'        => floatval($det->descuento ?? 0),
-                'stock_max'        => $artStock ? (int) $artStock->stock_vendedor : (int) $det->cantidad,
+                'id'                       => $det->articulo_id,
+                'nombre'                   => $det->nombre_articulo ?? ($artBD->nombre ?? 'Artículo'),
+                'pcompra'                  => floatval($artBD->pcompra ?? 0),
+                'pcontado'                 => floatval($artBD->pcontado ?? $det->precio_unitario),
+                'pcredito'                 => floatval($artBD->pcredito ?? 0),
+                'precio_unitario_original' => floatval($det->precio_unitario),
+                'precios_credito'          => $preciosBD,
+                'cantidad'                 => (int) $det->cantidad,
+                'n_serie'                  => $det->numero_serie ?? '',
+                'descuento'                => floatval($det->descuento ?? 0),
+                'stock_max'                => $artStock ? (int) $artStock->stock_vendedor : (int) $det->cantidad,
             ];
         })->values();
 

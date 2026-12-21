@@ -68,7 +68,9 @@ class AbonoController extends Controller
         }
 
         // Obtener resultados en una sola consulta optimizada
-        $ventas = $query->orderBy('v.fecha_venta', 'asc')->get();
+        $ventas = $query->orderBy('v.fecha_venta', 'desc')
+                ->orderBy('v.created_at', 'desc')
+                ->get();
 
         // Cachear cobradores 10 minutos para evitar consultarlo en cada recarga
         $cobradores = cache()->remember('cobradores_activos_abonos', 600, function () {

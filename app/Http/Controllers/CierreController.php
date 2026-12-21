@@ -33,7 +33,13 @@ class CierreController extends Controller
             ->whereBetween('fecha_final_pago', [$fecha1, $fecha2])
             ->count();
 
-        // Consulta limpia 1 a 1 sin colisiones UUID vs INT
+        // Si se filtró por cobrador, obtenemos también su username por si a.a_cobrador guarda texto
+        $cobradorUsername = null;
+        if (!empty($cobradorId)) {
+            $cobradorUsername = DB::table('users')->where('id', $cobradorId)->value('username');
+        }
+
+        // Consulta limpia sin duplicados (1 fila por abono.id)
         $query = DB::table('abonos as a')
             ->select(
                 'a.*',
@@ -42,24 +48,37 @@ class CierreController extends Controller
                 'v.fecha_venta',
                 'v.total as venta_total',
                 'v.saldo_restante as venta_restante',
-                DB::raw("COALESCE(u.username, 'N/A') as nombre_cobrador"),
-                DB::raw("IF(DATE(a.a_fecha) = v.fecha_venta, 'Enganche', 'Abono') as tipo_movimiento")
+                DB::raw("COALESCE(u.username, a.a_cobrador, 'N/A') as nombre_cobrador"),
+                DB::raw("IF(DATE(a.a_fecha) = DATE(v.fecha_venta), 'Enganche', 'Abono') as tipo_movimiento")
             )
             ->leftJoin('ventas as v', 'a.venta_id', '=', 'v.id')
             ->leftJoin('clientes as c', 'v.cliente_id', '=', 'c.id')
-            ->leftJoin('users as u', 'a.a_cobrador', '=', 'u.id')
+            ->leftJoin('users as u', function ($join) {
+                $join->on('a.a_cobrador', '=', 'u.id')
+                     ->orOn('a.a_cobrador', '=', 'u.username');
+            })
             ->whereDate('a.a_fecha', '>=', $fecha1)
             ->whereDate('a.a_fecha', '<=', $fecha2);
 
         if (!empty($cobradorId)) {
-            $query->where('a.a_cobrador', $cobradorId);
+            $query->where(function ($q) use ($cobradorId, $cobradorUsername) {
+                $q->where('a.a_cobrador', $cobradorId);
+                if (!empty($cobradorUsername)) {
+                    $q->orWhere('a.a_cobrador', $cobradorUsername);
+                }
+            });
         } elseif ($tipoSeccion != 0) {
-            $query->where('a.a_cobrador', $idUsuario);
+            $query->where(function ($q) use ($idUsuario, $nombreVendedor) {
+                $q->where('a.a_cobrador', $idUsuario)
+                  ->orWhere('a.a_cobrador', $nombreVendedor);
+            });
         }
 
         $abonos = $query->orderBy('a.a_fecha', 'asc')
                         ->orderBy('a.created_at', 'asc')
-                        ->get();
+                        ->get()
+                        ->unique('id')
+                        ->values();
 
         $totalEfectivo = 0;
         $totalTarjeta = 0;
@@ -124,7 +143,12 @@ class CierreController extends Controller
         $idUsuario      = $user->id;
         $nombreVendedor = $user->username ?? 'Desconocido';
 
-        // 1. Consulta detallada de abonos en el periodo
+        $cobradorUsername = null;
+        if (!empty($cobradorId)) {
+            $cobradorUsername = DB::table('users')->where('id', $cobradorId)->value('username');
+        }
+
+        // 1. Consulta detallada de abonos en el periodo (sin duplicados por a.id)
         $query = DB::table('abonos as a')
             ->select(
                 'a.*',
@@ -133,25 +157,38 @@ class CierreController extends Controller
                 'v.fecha_venta',
                 'v.total as venta_total',
                 'v.saldo_restante as venta_restante',
-                DB::raw("COALESCE(u.username, 'Sin Usuario') as nombre_cobrador"),
+                DB::raw("COALESCE(u.username, a.a_cobrador, 'Sin Usuario') as nombre_cobrador"),
                 DB::raw("IF(DATE(a.a_fecha) = DATE(v.fecha_venta), 'Enganche', COALESCE(NULLIF(a.a_tipo, ''), 'Abono')) as tipo_movimiento")
             )
             ->leftJoin('ventas as v', 'a.venta_id', '=', 'v.id')
             ->leftJoin('clientes as c', 'v.cliente_id', '=', 'c.id')
-            ->leftJoin('users as u', 'a.a_cobrador', '=', 'u.id')
+            ->leftJoin('users as u', function ($join) {
+                $join->on('a.a_cobrador', '=', 'u.id')
+                     ->orOn('a.a_cobrador', '=', 'u.username');
+            })
             ->whereDate('a.a_fecha', '>=', $fecha1)
             ->whereDate('a.a_fecha', '<=', $fecha2);
 
         if (!empty($cobradorId)) {
-            $query->where('a.a_cobrador', $cobradorId);
+            $query->where(function ($q) use ($cobradorId, $cobradorUsername) {
+                $q->where('a.a_cobrador', $cobradorId);
+                if (!empty($cobradorUsername)) {
+                    $q->orWhere('a.a_cobrador', $cobradorUsername);
+                }
+            });
         } elseif ($tipoSeccion != 0) {
-            $query->where('a.a_cobrador', $idUsuario);
+            $query->where(function ($q) use ($idUsuario, $nombreVendedor) {
+                $q->where('a.a_cobrador', $idUsuario)
+                  ->orWhere('a.a_cobrador', $nombreVendedor);
+            });
         }
 
         $abonos = $query->orderBy('u.username', 'asc')
                         ->orderBy('a.a_fecha', 'asc')
                         ->orderBy('a.created_at', 'asc')
-                        ->get();
+                        ->get()
+                        ->unique('id')
+                        ->values();
 
         // 2. Consulta de ventas pendientes programadas en el periodo
         $ventasPendientesQuery = DB::table('ventas as v')
@@ -193,7 +230,7 @@ class CierreController extends Controller
         $resumenUsuarios = [];
 
         foreach ($ventasPendientesLista as $vp) {
-            $keyUser = $vp->cobrador_id ?: 'sin_asignar';
+            $keyUser = strtolower(trim($vp->nombre_cobrador ?: 'sin_asignar'));
             if (!isset($resumenUsuarios[$keyUser])) {
                 $resumenUsuarios[$keyUser] = [
                     'usuario'            => strtoupper($vp->nombre_cobrador),
@@ -216,7 +253,7 @@ class CierreController extends Controller
             $monto = floatval($item->a_pago);
             $totalGeneral += $monto;
 
-            $keyUser = $item->a_cobrador ?: 'sin_asignar';
+            $keyUser = strtolower(trim($item->nombre_cobrador ?: 'sin_asignar'));
             if (!isset($resumenUsuarios[$keyUser])) {
                 $resumenUsuarios[$keyUser] = [
                     'usuario'            => strtoupper($item->nombre_cobrador),
@@ -274,8 +311,7 @@ class CierreController extends Controller
 
         $cobradorFiltroNombre = 'Todos los Usuarios';
         if (!empty($cobradorId)) {
-            $cobUser = DB::table('users')->where('id', $cobradorId)->value('username');
-            $cobradorFiltroNombre = $cobUser ? strtoupper($cobUser) : 'Filtrado';
+            $cobradorFiltroNombre = $cobradorUsername ? strtoupper($cobradorUsername) : 'Filtrado';
         } elseif ($tipoSeccion != 0) {
             $cobradorFiltroNombre = strtoupper($nombreVendedor);
         }

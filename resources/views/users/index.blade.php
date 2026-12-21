@@ -48,10 +48,21 @@
                                 <span class="badge bg-danger bg-opacity-10 text-danger px-3 py-1 rounded-pill">Inactivo</span>
                             @endif
                         </td>
-                        <td class="text-end pe-4">
+                        <td class="text-end pe-4 text-nowrap">
+                            {{-- BOTÓN SUPLANTAR (Solo Admin y no a sí mismo) --}}
+                            @if(auth()->user()->isAdmin() && (string) auth()->id() !== (string) $user->id)
+                                <form action="{{ route('impersonate.start', $user->id) }}" method="POST" class="d-inline me-1">
+                                    @csrf
+                                    <button type="submit" class="btn btn-sm btn-outline-warning text-dark rounded-circle" title="Entrar como {{ $user->username }}">
+                                        <i class="bi bi-person-bounding-box"></i>
+                                    </button>
+                                </form>
+                            @endif
+
                             <a href="{{ route('users.edit', $user->id) }}" class="btn btn-sm btn-outline-primary rounded-circle me-1" title="Editar">
                                 <i class="bi bi-pencil"></i>
                             </a>
+
                             @if($user->id !== auth()->id())
                                 <form action="{{ route('users.destroy', $user->id) }}" method="POST" class="d-inline" onsubmit="return confirm('¿Eliminar este usuario?');">
                                     @csrf
@@ -71,5 +82,15 @@
             </tbody>
         </table>
     </div>
+
+    {{-- PAGINACIÓN --}}
+    @if(method_exists($users, 'hasPages') && $users->hasPages())
+        <div class="card-footer bg-white border-0 py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <small class="text-muted">
+                Mostrando {{ $users->firstItem() }} al {{ $users->lastItem() }} de {{ $users->total() }} usuarios
+            </small>
+            <div>{{ $users->links() }}</div>
+        </div>
+    @endif
 </div>
 @endsection

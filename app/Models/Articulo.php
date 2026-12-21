@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class Articulo extends Model
 {
     use HasFactory, HasUuids, SoftDeletes;
+    public $incrementing = false;
+    protected $keyType = 'string';
 
     protected $fillable = [
         'id', 'nombre', 'marca', 'modelo', 'barras', 'n_serie', 

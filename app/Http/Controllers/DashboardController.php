@@ -34,10 +34,11 @@ class DashboardController extends Controller
             // Abonos/Pagos recuperados en el mes
             $cantAbonos  = 0;
             $montoAbonos = 0;
-            if (DB::getSchemaBuilder()->hasTable('prestamo_abonos')) {
-                $abonosQuery = DB::table('prestamo_abonos')->whereBetween('fecha', [$inicioMes, $finMes]);
+            if (DB::getSchemaBuilder()->hasTable('abonos')) {
+                $abonosQuery = DB::table('abonos')
+                    ->whereBetween(DB::raw('DATE(a_fecha)'), [$inicioMes, $finMes]);
                 $cantAbonos  = $abonosQuery->count();
-                $montoAbonos = $abonosQuery->sum('monto');
+                $montoAbonos = (float) $abonosQuery->sum('a_pago');
             }
 
             // Gráfica: Ventas diarias de los últimos 30 días

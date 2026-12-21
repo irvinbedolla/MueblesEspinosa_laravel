@@ -14,7 +14,7 @@ use App\Http\Controllers\AbonoController;
 use App\Http\Controllers\CierreController;
 use App\Http\Controllers\ReporteController;
 use App\Http\Controllers\GastoController;
-
+use App\Http\Controllers\ImpersonateController;
 
 
 // Rutas Públicas (Login)
@@ -23,6 +23,9 @@ Route::post('/login', [AuthController::class, 'login']);
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
 Route::middleware(['auth'])->group(function () {
+    Route::post('/impersonate/leave', [ImpersonateController::class, 'leave'])->name('impersonate.leave');
+    Route::post('/impersonate/{id}', [ImpersonateController::class, 'start'])->name('impersonate.start');
+    
     Route::get('/', [DashboardController::class, 'index']);
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     
