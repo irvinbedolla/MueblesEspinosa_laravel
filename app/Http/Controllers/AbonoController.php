@@ -12,8 +12,9 @@ class AbonoController extends Controller
 {
     public function index(Request $request)
     {
-        // Temporal: habilitar vista global para todos los usuarios
-        $tipoSeccion = 0;
+        $user = auth()->user();
+        $esAdmin = $user->isAdmin();
+        $tipoSeccion = $esAdmin ? 0 : 1;
 
         $tipoAbono      = $request->input('tipo', 1);
         $dia            = $request->input('Dia', '');
@@ -48,9 +49,13 @@ class AbonoController extends Controller
             ->whereNotIn('v.status', ['Pagado', 'Eliminar', 'Devolucion', 'Recogido'])
             ->where('v.saldo_restante', '>', 0);
 
-        // Filtro opcional por Cobrador Seleccionado (sin restricción por usuario logueado)
-        if (!empty($filtroCobrador) && $filtroCobrador != '0') {
-            $query->where('v.cobrador_id', (string) $filtroCobrador);
+        // Restricción de visibilidad: Admin ve todo, demás solo lo asignado a su usuario
+        if ($esAdmin) {
+            if (!empty($filtroCobrador) && $filtroCobrador != '0' && $filtroCobrador !== 'Todos') {
+                $query->where('v.cobrador_id', (string) $filtroCobrador);
+            }
+        } else {
+            $query->where('v.cobrador_id', (string) $user->id);
         }
 
         // Filtro por Día de la Semana
@@ -58,21 +63,30 @@ class AbonoController extends Controller
             $query->where('v.dia_semana', $dia);
         }
 
-        // Búsqueda rápida en servidor (si existe input 'buscar' en la vista)
+        // Búsqueda global en servidor (N° Venta, Vendedor, Cobrador y Cliente)
         if ($buscar !== '') {
-            $query->where(function ($q) use ($buscar) {
+            // Limpiar el símbolo '#' si el usuario escribe por ejemplo "#3624"
+            $buscarLimpio = ltrim($buscar, '#');
+
+            $query->where(function ($q) use ($buscar, $buscarLimpio) {
                 $q->where('c.nombre', 'like', "%{$buscar}%")
-                  ->orWhere('v.folio', 'like', "%{$buscar}%")
-                  ->orWhere('v.venta_id_legacy', 'like', "%{$buscar}%");
+                ->orWhere('u_ven.username', 'like', "%{$buscar}%")
+                ->orWhere('u_cob.username', 'like', "%{$buscar}%")
+                ->orWhere('v.folio', 'like', "%{$buscarLimpio}%");
+
+                if (ctype_digit($buscarLimpio) && (int) $buscarLimpio > 0) {
+                    $q->orWhere('v.venta_id_legacy', (int) $buscarLimpio);
+                }
             });
         }
 
-        // Obtener resultados en una sola consulta optimizada
+        // Paginación real en MySQL
         $ventas = $query->orderBy('v.fecha_venta', 'desc')
-                ->orderBy('v.created_at', 'desc')
-                ->get();
+            ->orderBy('v.created_at', 'desc')
+            ->paginate(10)
+            ->appends($request->query());
 
-        // Cachear cobradores 10 minutos para evitar consultarlo en cada recarga
+        // Cachear cobradores 10 minutos (solo se usa en el filtro de Admin)
         $cobradores = cache()->remember('cobradores_activos_abonos', 600, function () {
             return DB::table('users')
                 ->select('id', DB::raw("COALESCE(user_id_legacy, id) as user_id_legacy"), 'username')
@@ -87,9 +101,11 @@ class AbonoController extends Controller
             'tipoAbono',
             'dia',
             'filtroCobrador',
-            'tipoSeccion'
+            'tipoSeccion',
+            'buscar'
         ));
     }
+
     /**
      * Muestra el detalle de la venta, historial de abonos y el formulario para abonar.
      */
@@ -221,7 +237,7 @@ class AbonoController extends Controller
         $mesesAmortizacion = min(8, max(1, $mesesCalculados));
 
         $diaCobro = $venta->dia_cobro ?? $venta->dia_semana ?? null;
-        $proximoPago = $venta->fecha_proximo_pago ?? $venta->fecha_primer_pago ?? $venta->fecha_siguiente_pago ?? null;
+        $proximoPago = $venta->fecha_proximo_pago ?? $venta->fecha_final_pago ?? $venta->fecha_primer_pago ?? $venta->fecha_siguiente_pago ?? null;
 
         // 8. Lógica de Comprobante / Ticket de WhatsApp
         $fechaHoyStr   = now()->format('Y-m-d');
@@ -317,11 +333,11 @@ class AbonoController extends Controller
 
             DB::beginTransaction();
 
-            // 1. Búsqueda con BLOQUEO DE FILA (lockForUpdate) para evitar condiciones de carrera
+            // 1. Búsqueda con BLOQUEO DE FILA (lockForUpdate) evitando coerción UUID vs INT
             $ventaQuery = DB::table('ventas')->where('id', $ventaId);
             if (ctype_digit((string) $ventaId) && (int) $ventaId > 0) {
                 $ventaQuery->orWhere('venta_id_legacy', (int) $ventaId)
-                           ->orWhere('folio', $ventaId);
+                        ->orWhere('folio', $ventaId);
             }
             $venta = $ventaQuery->lockForUpdate()->first();
 
@@ -341,7 +357,7 @@ class AbonoController extends Controller
             $abonoReciente = DB::table('abonos')
                 ->where(function ($q) use ($venta) {
                     $q->where('venta_id', (string) $venta->id)
-                      ->orWhere('a_venta', (string) $venta->id);
+                    ->orWhere('a_venta', (string) $venta->id);
                     if (!empty($venta->venta_id_legacy)) {
                         $q->orWhere('a_venta', (string) $venta->venta_id_legacy);
                     }
@@ -369,7 +385,7 @@ class AbonoController extends Controller
                 $abonoMismoDia = DB::table('abonos')
                     ->where(function ($q) use ($venta) {
                         $q->where('venta_id', (string) $venta->id)
-                          ->orWhere('a_venta', (string) $venta->id);
+                        ->orWhere('a_venta', (string) $venta->id);
                         if (!empty($venta->venta_id_legacy)) {
                             $q->orWhere('a_venta', (string) $venta->venta_id_legacy);
                         }
@@ -417,7 +433,7 @@ class AbonoController extends Controller
             $usuarioActual = auth()->id();
             $aVentaRef = $venta->venta_id_legacy ?? $venta->folio ?? $venta->id;
 
-            // Calcular el correlativo real en servidor para evitar números de pago repetidos
+            // Calcular el correlativo real en servidor
             $correlativoReal = DB::table('abonos')
                 ->where('venta_id', $venta->id)
                 ->count() + 1;
@@ -445,7 +461,7 @@ class AbonoController extends Controller
 
             DB::table('abonos')->insert($abonoData);
 
-            // 6. Actualización de la Venta (protegida con Schema::hasColumn)
+            // 6. Actualización de la Venta (incluyendo fecha_final_pago)
             if ($tipoAccion == '2') {
                 $dataUpdate = [
                     'status'     => 'Pagado',
@@ -458,6 +474,7 @@ class AbonoController extends Controller
                 if (Schema::hasColumn('ventas', 'saldo_restante'))     $dataUpdate['saldo_restante'] = 0;
                 if (Schema::hasColumn('ventas', 'venta_restante'))     $dataUpdate['venta_restante'] = 0;
                 if (Schema::hasColumn('ventas', 'fecha_proximo_pago')) $dataUpdate['fecha_proximo_pago'] = null;
+                if (Schema::hasColumn('ventas', 'fecha_final_pago'))   $dataUpdate['fecha_final_pago'] = null;
                 if (Schema::hasColumn('ventas', 'nota_cobranza'))      $dataUpdate['nota_cobranza'] = null;
 
                 DB::table('ventas')->where('id', $venta->id)->update($dataUpdate);
@@ -477,6 +494,7 @@ class AbonoController extends Controller
 
                 $nuevoSaldo = max(0, $saldoRestante - $montoAbono);
                 $nuevoStatus = ($nuevoSaldo <= 0) ? 'Pagado' : $venta->status;
+                $fechaSiguiente = ($nuevoSaldo <= 0) ? null : $nuevaFechaPago;
 
                 $dataUpdate = [
                     'status'     => $nuevoStatus,
@@ -491,11 +509,12 @@ class AbonoController extends Controller
 
                 if (Schema::hasColumn('ventas', 'saldo_restante'))       $dataUpdate['saldo_restante'] = $nuevoSaldo;
                 if (Schema::hasColumn('ventas', 'venta_restante'))       $dataUpdate['venta_restante'] = $nuevoSaldo;
-                if (Schema::hasColumn('ventas', 'fecha_proximo_pago'))   $dataUpdate['fecha_proximo_pago'] = ($nuevoSaldo <= 0) ? null : $nuevaFechaPago;
+                if (Schema::hasColumn('ventas', 'fecha_proximo_pago'))   $dataUpdate['fecha_proximo_pago'] = $fechaSiguiente;
+                if (Schema::hasColumn('ventas', 'fecha_final_pago'))     $dataUpdate['fecha_final_pago'] = $fechaSiguiente;
                 if (Schema::hasColumn('ventas', 'nota_cobranza'))        $dataUpdate['nota_cobranza'] = null;
-                if (Schema::hasColumn('ventas', 'proximo_pago'))         $dataUpdate['proximo_pago'] = ($nuevoSaldo <= 0) ? null : $nuevaFechaPago;
-                if (Schema::hasColumn('ventas', 'fecha_siguiente_pago')) $dataUpdate['fecha_siguiente_pago'] = ($nuevoSaldo <= 0) ? null : $nuevaFechaPago;
-                if (Schema::hasColumn('ventas', 'venta_pagof'))          $dataUpdate['venta_pagof'] = ($nuevoSaldo <= 0) ? null : $nuevaFechaPago;
+                if (Schema::hasColumn('ventas', 'proximo_pago'))         $dataUpdate['proximo_pago'] = $fechaSiguiente;
+                if (Schema::hasColumn('ventas', 'fecha_siguiente_pago')) $dataUpdate['fecha_siguiente_pago'] = $fechaSiguiente;
+                if (Schema::hasColumn('ventas', 'venta_pagof'))          $dataUpdate['venta_pagof'] = $fechaSiguiente;
                 if (Schema::hasColumn('ventas', 'dia_cobro'))            $dataUpdate['dia_cobro'] = $nuevoDiaCobro;
                 if (Schema::hasColumn('ventas', 'dia_semana'))           $dataUpdate['dia_semana'] = $nuevoDiaCobro;
 
@@ -536,11 +555,13 @@ class AbonoController extends Controller
     public function cambiarCobrador(Request $request)
     {
         try {
-            DB::table('ventas')
-                ->where('id', $request->id_venta)
-                ->orWhere('venta_id_legacy', $request->id_venta)
-                ->update(['cobrador_id' => $request->id_cobrador]);
-
+            // En cambiarCobrador()
+            $ventaId = $request->id_venta;
+            $query = DB::table('ventas')->where('id', $ventaId);
+            if (ctype_digit((string) $ventaId) && (int) $ventaId > 0) {
+                $query->orWhere('venta_id_legacy', (int) $ventaId);
+            }
+            $query->update(['cobrador_id' => $request->id_cobrador]);
             return response('success');
         } catch (\Exception $e) {
             return response('error: ' . $e->getMessage(), 500);
@@ -549,15 +570,19 @@ class AbonoController extends Controller
 
     public function buscarVentasAjax(Request $request)
     {
-        $term = trim($request->input('q', ''));
+        $term = trim((string) $request->input('q', ''));
+        $termLimpio = ltrim($term, '#');
+        $esNumero = ctype_digit($termLimpio) && (int) $termLimpio > 0;
 
-        if (empty($term)) {
+        if ($termLimpio === '' || (!$esNumero && mb_strlen($termLimpio) < 3)) {
             return response()->json([]);
         }
 
-        $resultados = DB::table('ventas as v')
+        $user = auth()->user();
+
+        $query = DB::table('ventas as v')
             ->select(
-                'v.id as venta_uuid',             // UUID primario obligatorio para la URL
+                'v.id as venta_uuid',
                 'v.folio',
                 'v.venta_id_legacy',
                 'v.saldo_restante',
@@ -566,20 +591,25 @@ class AbonoController extends Controller
                 'c.ciudad as cliente_ciudad',
                 'c.colonia as cliente_colonia'
             )
-            ->leftJoin('clientes as c', function($join) {
-                $join->on('v.cliente_id', '=', 'c.id');
-                if (Schema::hasColumn('clientes', 'cliente_id')) {
-                    $join->orOn('v.cliente_id', '=', 'c.cliente_id');
-                }
-            })
-            ->whereNotIn('v.status', ['Eliminar', 'Devolucion'])
-            ->where(function($q) use ($term) {
-                $q->where('c.nombre', 'LIKE', "%{$term}%")
-                ->orWhere('v.folio', 'LIKE', "%{$term}%")
-                ->orWhere('v.venta_id_legacy', 'LIKE', "%{$term}%");
-            })
-            ->limit(10)
-            ->get();
+            ->leftJoin('clientes as c', 'v.cliente_id', '=', 'c.id')
+            ->whereNotIn('v.status', ['Eliminar', 'Devolucion']);
+
+        // Restricción de visibilidad: cobradores solo buscan sus propias cuentas
+        if (!$user->isAdmin()) {
+            $query->where('v.cobrador_id', (string) $user->id);
+        }
+
+        if ($esNumero) {
+            $query->where(function ($q) use ($termLimpio) {
+                $q->where('v.folio', $termLimpio)
+                ->orWhere('v.venta_id_legacy', (int) $termLimpio)
+                ->orWhere('v.folio', 'like', "{$termLimpio}%");
+            });
+        } else {
+            $query->where('c.nombre', 'like', "%{$termLimpio}%");
+        }
+
+        $resultados = $query->limit(12)->get();
 
         return response()->json($resultados);
     }
@@ -684,7 +714,7 @@ class AbonoController extends Controller
     }
 
     /**
-     * 1. Guardar Notas / Comentarios de la venta (Imagen 2)
+     * Guardar Notas / Comentarios de la venta
      */
     public function guardarNotas(Request $request)
     {
@@ -693,15 +723,59 @@ class AbonoController extends Controller
             'notas'    => 'nullable|string'
         ]);
 
-        DB::table('ventas')
-            ->where('id', $request->venta_id)
-            ->orWhere('venta_id_legacy', $request->venta_id)
-            ->update([
-                'comentario' => $request->notas,
-                'updated_at' => now()
-            ]);
+        $ventaId = $request->venta_id;
+
+        $query = DB::table('ventas')->where('id', $ventaId);
+        if (ctype_digit((string) $ventaId) && (int) $ventaId > 0) {
+            $query->orWhere('venta_id_legacy', (int) $ventaId);
+        }
+
+        $query->update([
+            'comentario' => $request->notas,
+            'updated_at' => now()
+        ]);
 
         return back()->with('success', 'Notas actualizadas correctamente.');
+    }
+
+    /**
+     * Aplicar Bono / Descuento a la Venta
+     */
+    public function aplicarDescuento(Request $request)
+    {
+        $request->validate([
+            'venta_id'  => 'required',
+            'descuento' => 'required|numeric|min:0.01'
+        ]);
+
+        $ventaId = $request->venta_id;
+
+        $query = DB::table('ventas')->where('id', $ventaId);
+        if (ctype_digit((string) $ventaId) && (int) $ventaId > 0) {
+            $query->orWhere('venta_id_legacy', (int) $ventaId);
+        }
+
+        $venta = $query->first();
+
+        if (!$venta) {
+            return back()->with('error', 'No se encontró la venta.');
+        }
+
+        $montoDescuento = floatval($request->descuento);
+        $nuevoDescuento = floatval($venta->descuento ?? 0) + $montoDescuento;
+        $nuevoSaldo     = max(0, floatval($venta->saldo_restante) - $montoDescuento);
+        $nuevoStatus    = ($nuevoSaldo <= 0) ? 'Pagado' : $venta->status;
+
+        DB::table('ventas')
+            ->where('id', $venta->id)
+            ->update([
+                'descuento'      => $nuevoDescuento,
+                'saldo_restante' => $nuevoSaldo,
+                'status'         => $nuevoStatus,
+                'updated_at'     => now()
+            ]);
+
+        return back()->with('success', 'Bono de descuento de $' . number_format($montoDescuento, 2) . ' aplicado correctamente.');
     }
 
     /**
@@ -762,45 +836,6 @@ class AbonoController extends Controller
     }
 
     /**
-     * 3. Aplicar Bono / Descuento a la Venta (Imagen 6)
-     */
-    public function aplicarDescuento(Request $request)
-    {
-        $request->validate([
-            'venta_id'  => 'required',
-            'descuento' => 'required|numeric|min:0.01'
-        ]);
-
-        $venta = DB::table('ventas')
-            ->where('id', $request->venta_id)
-            ->orWhere('venta_id_legacy', $request->venta_id)
-            ->first();
-
-        if (!$venta) {
-            return back()->with('error', 'No se encontró la venta.');
-        }
-
-        $montoDescuento = floatval($request->descuento);
-        
-        // El descuento se acumula en la columna descuento y se resta del saldo_restante
-        $nuevoDescuento = floatval($venta->descuento ?? 0) + $montoDescuento;
-        $nuevoSaldo = max(0, floatval($venta->saldo_restante) - $montoDescuento);
-        $nuevoStatus = ($nuevoSaldo <= 0) ? 'Pagado' : $venta->status;
-
-        DB::table('ventas')
-            ->where('id', $venta->id)
-            ->update([
-                'descuento'      => $nuevoDescuento,
-                'saldo_restante' => $nuevoSaldo,
-                'status'         => $nuevoStatus,
-                'updated_at'     => now()
-                // NOTA: NO se modifica la columna 'total' de la venta para conservar los $7,900.00 originales
-            ]);
-
-        return back()->with('success', 'Bono de descuento de $' . number_format($montoDescuento, 2) . ' aplicado correctamente.');
-    }
-
-    /**
      * Reasigna el cobrador de la venta.
      */
     public function reasignarCobrador(Request $request)
@@ -817,13 +852,15 @@ class AbonoController extends Controller
             return back()->with('error', 'El cobrador seleccionado no es válido.');
         }
 
-        DB::table('ventas')
-            ->where('id', $request->venta_id)
-            ->orWhere('venta_id_legacy', $request->venta_id)
-            ->update([
-                'cobrador_id' => $user->id, // Debe pasarse el UUID para respetar la Foreign Key
-                'updated_at'  => now()
-            ]);
+        $ventaId = $request->venta_id;
+        $query = DB::table('ventas')->where('id', $ventaId);
+        if (ctype_digit((string) $ventaId) && (int) $ventaId > 0) {
+            $query->orWhere('venta_id_legacy', (int) $ventaId);
+        }
+        $query->update([
+            'cobrador_id' => $user->id,
+            'updated_at'  => now(),
+        ]);
 
         return back()->with('success', '¡Cobrador reasignado a ' . ($user->username ?? $user->name) . ' correctamente!');
     }

@@ -751,15 +751,18 @@
                             } else {
                                 window.location.reload();
                             }
-                        } else if (typeof Swal !== 'undefined') {
-                            Swal.fire({
-                                toast: true,
-                                position: 'top-end',
-                                icon: 'success',
-                                title: 'Cobro guardado en el servidor ✓' + avisoDuplicados,
-                                showConfirmButton: false,
-                                timer: 3000
-                            });
+                        } else {
+                            if (typeof Swal !== 'undefined') {
+                                Swal.fire({
+                                    toast: true,
+                                    position: 'top-end',
+                                    icon: 'success',
+                                    title: 'Cobro guardado en el servidor ✓' + avisoDuplicados,
+                                    showConfirmButton: false,
+                                    timer: 1200
+                                });
+                            }
+                            setTimeout(() => window.location.reload(), 1200);
                         }
                     };
                 } else if (!silencioso) {

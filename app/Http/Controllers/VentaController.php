@@ -13,6 +13,7 @@ use App\Models\Articulo;
 use App\Models\InventarioStock;
 use Illuminate\Support\Facades\Schema;
 use App\Models\VentaPdfController;
+use Illuminate\Support\Str;
 
 class VentaController extends Controller
 {
@@ -44,19 +45,24 @@ class VentaController extends Controller
         $cobradores = User::where('is_active', true)->orderBy('username')->get();
         $vendedores = User::where('is_active', true)->orderBy('username')->get();
 
-        // Cargar los artículos asignados al vendedor activo
+        // Cargar solo los artículos con stock > 0 del vendedor activo
         $articulosEnStock = Articulo::with(['precios', 'stocks' => function($q) use ($vendedorIdEfectivo) {
-                $q->where('user_id', $vendedorIdEfectivo);
+                $q->where('user_id', $vendedorIdEfectivo)
+                ->where('cantidad', '>', 0)
+                ->orderByDesc('cantidad');
             }])
             ->whereHas('stocks', function($q) use ($vendedorIdEfectivo) {
                 $q->where('user_id', $vendedorIdEfectivo)->where('cantidad', '>', 0);
             })
             ->get()
-            ->map(function($art) use ($vendedorIdEfectivo) {
+            ->map(function($art) {
                 $stockItem = $art->stocks->first();
-                $art->stock_vendedor = $stockItem ? $stockItem->cantidad : 0;
+                $art->stock_vendedor = $stockItem ? (int) $stockItem->cantidad : 0;
+                $art->condicion = $stockItem ? $stockItem->condicion : 'Nuevo';
                 return $art;
-            });
+            })
+            ->filter(fn($art) => $art->stock_vendedor > 0)
+            ->values();
 
         // Si es una petición AJAX para recargar inventario al cambiar de vendedor
         if ($request->ajax()) {
@@ -87,7 +93,9 @@ class VentaController extends Controller
             'articulos.*.precio_unitario' => 'required|numeric',
         ]);
 
-        $fechaVenta = $request->fecha_venta ?? date('Y-m-d');
+        $fechaVenta = auth()->user()->isAdmin()
+        ? ($request->fecha_venta ?? date('Y-m-d'))
+        : date('Y-m-d');
 
         // Normalizar firma de artículos entrantes: "articulo_id:cantidad|articulo_id:cantidad"
         $firmaNueva = collect($request->articulos)
@@ -178,6 +186,17 @@ class VentaController extends Controller
             $venta->fecha_final_pago  = $fechaPrimerPago;
             $venta->dia_semana        = $request->dia_semana ?? null;
 
+            // Comisión automática por defecto (5%)
+            $porcentajeComision = 5;
+            $valorComision      = round(($porcentajeComision * $montoTotal) / 100, 2);
+
+            if (Schema::hasColumn('ventas', 'porcentaje')) {
+                $venta->porcentaje = $porcentajeComision;
+            }
+            if (Schema::hasColumn('ventas', 'venta_porcentaje')) {
+                $venta->venta_porcentaje = $valorComision;
+            }
+
             // Asignación explícita del estatus
             $venta->status = $estatusVenta;
             $venta->save();
@@ -185,6 +204,9 @@ class VentaController extends Controller
             // 4. Registrar anticipo/abono inicial si existe
             if ($montoAnticipo > 0) {
                 $hoy = now()->format('Y-m-d H:i:s');
+                $fechaAnticipo = (auth()->user()->isAdmin() && $request->filled('fecha_anticipo'))
+                    ? $request->input('fecha_anticipo') . ' ' . date('H:i:s')
+                    : $hoy;
                 $usuarioCobrador = auth()->user()->username ?? auth()->user()->id;
 
                 DB::table('abonos')->insert([
@@ -193,7 +215,7 @@ class VentaController extends Controller
                     'a_venta'       => (string) $venta->folio,
                     'venta_id'      => (string) $venta->id,
                     'a_pago'        => $montoAnticipo,
-                    'a_fecha'       => $hoy,
+                    'a_fecha'       => $fechaAnticipo,
                     'a_npago'       => 1,
                     'a_cobrador'    => $usuarioCobrador,
                     'a_tipopago'    => $request->forma_pago ?? 'Efectivo',
@@ -1170,24 +1192,23 @@ class VentaController extends Controller
         // Cantidades que esta venta ya tiene apartadas por artículo
         $cantidadesEnVenta = $ventaEditar->detalles->groupBy('articulo_id')->map->sum('cantidad');
 
-        // Cargar inventario del vendedor + lo que ya tiene apartado esta venta
-        $articulosEnStock = Articulo::with(['precios', 'stocks' => function ($q) use ($vendedorIdEfectivo) {
-                $q->where('user_id', $vendedorIdEfectivo);
+        // Cargar solo los artículos con stock > 0 del vendedor activo
+        $articulosEnStock = Articulo::with(['precios', 'stocks' => function($q) use ($vendedorIdEfectivo) {
+                $q->where('user_id', $vendedorIdEfectivo)
+                ->where('cantidad', '>', 0)
+                ->orderByDesc('cantidad');
             }])
-            ->where(function ($query) use ($vendedorIdEfectivo, $cantidadesEnVenta) {
-                $query->whereHas('stocks', function ($q) use ($vendedorIdEfectivo) {
-                    $q->where('user_id', $vendedorIdEfectivo)->where('cantidad', '>', 0);
-                })->orWhereIn('id', $cantidadesEnVenta->keys());
+            ->whereHas('stocks', function($q) use ($vendedorIdEfectivo) {
+                $q->where('user_id', $vendedorIdEfectivo)->where('cantidad', '>', 0);
             })
             ->get()
-            ->map(function ($art) use ($cantidadesEnVenta) {
+            ->map(function($art) {
                 $stockItem = $art->stocks->first();
-                $stockActual = $stockItem ? (int) $stockItem->cantidad : 0;
-                $enEstaVenta = (int) ($cantidadesEnVenta[$art->id] ?? 0);
-                $art->stock_vendedor = $stockActual + $enEstaVenta;
-                $art->condicion = $stockItem->condicion ?? 'Nuevo';
+                $art->stock_vendedor = $stockItem ? (int) $stockItem->cantidad : 0;
+                $art->condicion = $stockItem ? $stockItem->condicion : 'Nuevo';
                 return $art;
             })
+            ->filter(fn($art) => $art->stock_vendedor > 0)
             ->values();
 
         // Carrito inicial con los detalles actuales de la venta (conservando el precio histórico)
@@ -1253,10 +1274,6 @@ class VentaController extends Controller
             DB::beginTransaction();
 
             $venta = Venta::with('detalles')->lockForUpdate()->findOrFail($id);
-
-            if ($venta->status !== 'Pendiente') {
-                throw new \Exception('Esta venta ya no se encuentra en estatus Pendiente.');
-            }
 
             $vendedorAnteriorId = $venta->vendedor_id;
             $vendedorNuevoId    = $request->vendedor_id;
@@ -1367,19 +1384,29 @@ class VentaController extends Controller
                 ->first();
 
             if ($nuevoAnticipo > 0) {
+                $fechaAnticipo = (auth()->user()->isAdmin() && $request->filled('fecha_anticipo'))
+                    ? $request->input('fecha_anticipo') . ' ' . date('H:i:s')
+                    : null;
+
                 if ($abonoAnticipo) {
-                    DB::table('abonos')->where('id', $abonoAnticipo->id)->update([
+                    $datosUpdate = [
                         'a_pago'     => $nuevoAnticipo,
                         'a_tipopago' => $request->forma_pago ?? 'Efectivo',
                         'updated_at' => now(),
-                    ]);
+                    ];
+
+                    if ($fechaAnticipo) {
+                        $datosUpdate['a_fecha'] = $fechaAnticipo;
+                    }
+
+                    DB::table('abonos')->where('id', $abonoAnticipo->id)->update($datosUpdate);
                 } else {
                     DB::table('abonos')->insert([
                         'id'            => (string) \Illuminate\Support\Str::uuid(),
                         'a_venta'       => (string) $venta->folio,
                         'venta_id'      => (string) $venta->id,
                         'a_pago'        => $nuevoAnticipo,
-                        'a_fecha'       => $fechaVenta . ' ' . date('H:i:s'),
+                        'a_fecha'       => $fechaAnticipo ?? ($fechaVenta . ' ' . date('H:i:s')),
                         'a_npago'       => 1,
                         'a_cobrador'    => auth()->user()->username ?? auth()->id(),
                         'a_tipopago'    => $request->forma_pago ?? 'Efectivo',
@@ -1415,6 +1442,18 @@ class VentaController extends Controller
             $venta->fecha_final_pago  = $request->fecha_primer_pago ?? $venta->fecha_final_pago;
             $venta->dia_semana        = $request->dia_semana ?? $venta->dia_semana;
             $venta->status            = ($request->tipo_venta === 'Contado' || $nuevoSaldo <= 0) ? 'Pagado' : 'Pendiente';
+           
+            // Recalcular comisión automática al 5% con el nuevo total
+            $porcentajeComision = 5;
+            $valorComision      = round(($porcentajeComision * $nuevoTotal) / 100, 2);
+
+            if (Schema::hasColumn('ventas', 'porcentaje')) {
+                $venta->porcentaje = $porcentajeComision;
+            }
+            if (Schema::hasColumn('ventas', 'venta_porcentaje')) {
+                $venta->venta_porcentaje = $valorComision;
+            }
+
             $venta->save();
 
             DB::commit();

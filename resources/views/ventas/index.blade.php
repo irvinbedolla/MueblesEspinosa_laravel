@@ -104,9 +104,7 @@
                     <th class="text-nowrap">Lugar</th>
                     <th class="text-end text-nowrap">Enganche / Abonos</th>
                     <th class="text-end text-nowrap">Total Venta</th>
-                    <th class="text-center text-nowrap">% Seteado</th>
                     <th class="text-center text-nowrap">Valor (%)</th>
-                    <th class="text-center text-nowrap">Acción</th>
                     <th class="text-center text-nowrap">Detalles</th>
                     <th class="text-center text-nowrap">Historial</th>
                     <th class="text-center text-nowrap">Editar</th>
@@ -116,6 +114,19 @@
             <tbody>
                 @forelse($ventas as $venta)
                     @php
+
+                    $totalVenta = floatval($venta->total ?? 0);
+                    $detalles = $venta->detalles ?? collect();
+                    $primerDetalle = $detalles->first();
+                    $precioUnitario = $primerDetalle ? floatval($primerDetalle->precio_unitario ?? 0) : $totalVenta;
+
+                    // Comisión guardada en BD (o cálculo automático al 5% como respaldo)
+                    $valorPorcentaje = floatval($venta->venta_porcentaje ?? 0);
+                    if ($valorPorcentaje <= 0 && $totalVenta > 0) {
+                        $pct = floatval($venta->porcentaje ?? 5);
+                        $valorPorcentaje = round(($pct * $totalVenta) / 100, 2);
+}
+
                         // Cliente mapeado desde VentaController@index (cliente_obj o relación cliente)
                         $cliente = $venta->cliente_obj ?? $venta->cliente ?? null;
                         $nombreCliente = $cliente->nombre ?? 'Sin Cliente';
@@ -138,7 +149,7 @@
                         };
 
                         // Total, enganche/abonos y primer precio unitario
-                        $totalVenta = floatval($venta->total ?? 0);
+                        
                         $engancheAbonos = max(0, $totalVenta - floatval($venta->saldo_restante ?? $totalVenta));
                         if ($engancheAbonos == 0 && floatval($venta->anticipo ?? 0) > 0) {
                             $engancheAbonos = floatval($venta->anticipo);
@@ -215,32 +226,10 @@
                             ${{ number_format($totalVenta, 2) }}
                         </td>
 
-                        {{-- % Seteado, Valor (%) y Botón Calcular --}}
-                        @php
-                            $porcentajeSeteado = $venta->porcentaje ?? 0;
-                            $valorPorcentaje = $venta->venta_porcentaje ?? 0;
-                        @endphp
-                        <td class="text-center text-nowrap">
-                            <form method="POST" action="{{ route('ventas.calcular_porcentaje', $venta->id) }}" id="form_pct_{{ $venta->id }}" class="d-inline-flex align-items-center justify-content-center m-0">
-                                @csrf
-                                <div class="input-group input-group-sm shadow-sm" style="width: 78px;">
-                                    <input type="number" step="0.01" min="0" max="100" name="porcentaje"
-                                        class="form-control text-center px-1 fw-bold"
-                                        value="{{ $porcentajeSeteado }}" required>
-                                    <span class="input-group-text p-1 bg-white small">%</span>
-                                </div>
-                            </form>
-                        </td>
-
                         <td class="text-warning fw-bold text-center text-nowrap">
                             ${{ number_format(floatval($valorPorcentaje), 2) }}
                         </td>
 
-                        <td class="text-center text-nowrap">
-                            <button type="submit" form="form_pct_{{ $venta->id }}" class="btn btn-sm btn-primary px-3 rounded-3 shadow-sm fw-bold">
-                                <i class="bi bi-calculator me-1"></i> Calcular
-                            </button>
-                        </td>
 
                         {{-- Últimas 4 columnas: Detalles, Historial, Editar, Cambiar Estatus --}}
                         <td class="text-center text-nowrap">

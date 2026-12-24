@@ -707,14 +707,56 @@
 </div>
 
 <script>
-    // Búsqueda interactiva AJAX dentro del Modal
+    // Búsqueda interactiva AJAX optimizada para baja señal
     document.addEventListener('DOMContentLoaded', function() {
         const input = document.getElementById('inputBuscarModal');
         const lista = document.getElementById('listaResultadosModal');
-        let timeout = null;
-
-        // 1. Foco automático y limpieza al abrir el modal de búsqueda
         const modalElement = document.getElementById('modalBuscarCliente');
+
+        let timeout = null;
+        let abortController = null;
+        const cacheBusqueda = new Map();
+
+        function renderResultados(data) {
+            lista.innerHTML = '';
+            if (!data || data.length === 0) {
+                lista.innerHTML = '<div class="list-group-item text-muted small py-3 text-center">No se encontraron clientes o ventas coincidentes.</div>';
+                return;
+            }
+
+            const fragment = document.createDocumentFragment();
+
+            data.forEach(item => {
+                const targetId = item.id_venta || item.venta_uuid || item.venta_id || item.venta_id_legacy;
+                const folioStr = item.folio || item.venta_id_legacy || 'S/N';
+                const direccion = (item.cliente_colonia ? item.cliente_colonia + ', ' : '') + (item.cliente_ciudad || '');
+                const saldo = parseFloat(item.saldo_restante || item.venta_restante || 0).toFixed(2);
+
+                const option = document.createElement('div');
+                option.className = 'list-group-item list-group-item-action search-result-item py-2 px-3 border-bottom';
+                option.style.cursor = 'pointer';
+                option.onclick = function() {
+                    window.location.href = `{{ url('/abonos') }}/${targetId}`;
+                };
+
+                option.innerHTML = `
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <strong class="text-dark d-block text-uppercase">${item.cliente_nombre || 'Sin Nombre'}</strong>
+                            <small class="text-muted"><i class="bi bi-geo-alt me-1 text-danger"></i>${direccion}</small>
+                        </div>
+                        <div class="text-end">
+                            <span class="badge bg-primary bg-opacity-10 text-primary mb-1 fw-bold">Folio #${folioStr}</span>
+                            <small class="d-block text-danger fw-bold">$${saldo}</small>
+                        </div>
+                    </div>
+                `;
+                fragment.appendChild(option);
+            });
+
+            lista.appendChild(fragment);
+        }
+
         if (modalElement) {
             modalElement.addEventListener('shown.bs.modal', function () {
                 if (input) {
@@ -723,64 +765,70 @@
                 }
                 if (lista) lista.innerHTML = '';
             });
+
+            modalElement.addEventListener('hidden.bs.modal', function () {
+                clearTimeout(timeout);
+                if (abortController) abortController.abort();
+            });
         }
 
-        // 2. Búsqueda en tiempo real (debounce 300ms)
         if (input) {
-            input.addEventListener('keyup', function() {
+            input.addEventListener('input', function() {
                 clearTimeout(timeout);
                 const query = input.value.trim();
+                const esNumero = /^\d+$/.test(query);
 
-                if (query.length < 2) {
+                // Evita búsquedas muy amplias en baja señal
+                if (query.length === 0 || (!esNumero && query.length < 3)) {
+                    if (abortController) abortController.abort();
                     lista.innerHTML = '';
                     return;
                 }
 
+                // Si ya se consultó antes en esta pantalla, responde al instante sin red
+                const cacheKey = query.toLowerCase();
+                if (cacheBusqueda.has(cacheKey)) {
+                    renderResultados(cacheBusqueda.get(cacheKey));
+                    return;
+                }
+
                 timeout = setTimeout(() => {
-                    fetch(`{{ route('abonos.buscar.ajax') }}?q=${encodeURIComponent(query)}`)
-                        .then(response => response.json())
-                        .then(data => {
-                            lista.innerHTML = '';
-                            if (!data || data.length === 0) {
-                                lista.innerHTML = '<div class="list-group-item text-muted small py-3 text-center">No se encontraron clientes o ventas coincidentes.</div>';
-                                return;
+                    if (abortController) abortController.abort();
+                    abortController = new AbortController();
+
+                    const timerLimite = setTimeout(() => abortController.abort(), 10000);
+
+                    lista.innerHTML = `
+                        <div class="list-group-item text-muted small py-3 text-center">
+                            <span class="spinner-border spinner-border-sm me-2 text-primary"></span>Buscando clientes...
+                        </div>
+                    `;
+
+                    fetch(`{{ route('abonos.buscar.ajax') }}?q=${encodeURIComponent(query)}`, {
+                        signal: abortController.signal,
+                        headers: { 'Accept': 'application/json' }
+                    })
+                    .then(response => {
+                        clearTimeout(timerLimite);
+                        if (!response.ok) throw new Error('Error del servidor');
+                        return response.json();
+                    })
+                    .then(data => {
+                        cacheBusqueda.set(cacheKey, data);
+                        renderResultados(data);
+                    })
+                    .catch(error => {
+                        clearTimeout(timerLimite);
+                        if (error.name === 'AbortError') {
+                            // Si fue cancelado por tiempo límite (no por seguir escribiendo)
+                            if (input.value.trim() === query) {
+                                lista.innerHTML = '<div class="list-group-item text-danger small py-3 text-center">Conexión lenta. Intenta de nuevo o escribe el folio exacto.</div>';
                             }
-
-                            data.forEach(item => {
-                                // Toma de identificadores resguardando UUID primario > legacy > folio
-                                const targetId = item.id_venta || item.venta_uuid || item.venta_id || item.venta_id_legacy;
-                                const folioStr = item.folio || item.venta_id_legacy || 'S/N';
-                                const direccion = (item.cliente_colonia ? item.cliente_colonia + ', ' : '') + (item.cliente_ciudad || '');
-                                const saldo = parseFloat(item.saldo_restante || item.venta_restante || 0).toFixed(2);
-                                
-                                const option = document.createElement('div');
-                                option.className = 'list-group-item list-group-item-action search-result-item py-2 px-3 border-bottom';
-                                option.style.cursor = 'pointer';
-                                
-                                // Forzar navegación limpia por JS al ID único seleccionado
-                                option.onclick = function() {
-                                    window.location.href = `{{ url('/abonos') }}/${targetId}`;
-                                };
-
-                                option.innerHTML = `
-                                    <div class="d-flex justify-content-between align-items-center">
-                                        <div>
-                                            <strong class="text-dark d-block text-uppercase">${item.cliente_nombre || 'Sin Nombre'}</strong>
-                                            <small class="text-muted"><i class="bi bi-geo-alt me-1 text-danger"></i>${direccion}</small>
-                                        </div>
-                                        <div class="text-end">
-                                            <span class="badge bg-primary bg-opacity-10 text-primary mb-1 fw-bold">Folio #${folioStr}</span>
-                                            <small class="d-block text-danger fw-bold">$${saldo}</small>
-                                        </div>
-                                    </div>
-                                `;
-                                lista.appendChild(option);
-                            });
-                        })
-                        .catch(error => {
-                            console.error('Error al realizar la búsqueda:', error);
-                        });
-                }, 300);
+                            return;
+                        }
+                        lista.innerHTML = '<div class="list-group-item text-danger small py-3 text-center">No se pudo conectar. Verifica tu señal.</div>';
+                    });
+                }, 450);
             });
         }
     });

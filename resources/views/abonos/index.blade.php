@@ -3,14 +3,12 @@
 @section('title', 'Gestión de Abonos - Muebles Espinosa')
 
 @section('content')
-<link rel="stylesheet" href="https://cdn.datatables.net/2.2.1/css/dataTables.bootstrap5.css">
 
 <style>
     html, body { width: 100%; overflow-x: hidden; }
     .table-responsive-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 12px; }
     .table-custom-style th, .table-custom-style td { white-space: nowrap; padding: 10px 12px !important; }
     .col-nombre { min-width: 190px; white-space: normal !important; }
-    .dt-search, .dt-length { display: none !important; }
 </style>
 
 @php
@@ -24,21 +22,43 @@
     <div class="card border-0 shadow-sm rounded-4 p-3 bg-white mb-4">
         <div class="row align-items-center g-3">
             <div class="col-md-4">
-                <h4 class="fw-bold text-dark mb-1"><i class="bi bi-wallet2 text-primary me-2"></i>Gestión de Abonos</h4>
-                <p class="text-muted small mb-0">Total Encontrado: <span class="badge bg-primary bg-opacity-10 text-primary fw-bold">{{ count($ventas) }} Ventas</span></p>
+                <h4 class="fw-bold text-dark mb-1">
+                    <i class="bi bi-wallet2 text-primary me-2"></i>Gestión de Abonos
+                </h4>
+                <p class="text-muted small mb-0">
+                    Total Encontrado:
+                    <span class="badge bg-primary bg-opacity-10 text-primary fw-bold">{{ $ventas->total() }} Ventas</span>
+                </p>
             </div>
             <div class="col-md-8">
                 <div class="row g-2 justify-content-end">
+                    {{-- Buscador en servidor (visible para todos los usuarios) --}}
                     <div class="col-sm-5 col-md-4">
-                        <div class="input-group input-group-sm shadow-sm rounded-3">
-                            <span class="input-group-text bg-light text-muted border-end-0"><i class="bi bi-search"></i></span>
-                            <input type="text" id="buscadorGeneralInput" class="form-control border-start-0" placeholder="Filtrar en tabla...">
-                        </div>
+                        <form action="{{ route('abonos.index') }}" method="GET" class="d-flex gap-1">
+                            <input type="hidden" name="tipo" value="{{ $tipoAbono }}">
+                            <input type="hidden" name="Dia" value="{{ $dia }}">
+                            @if($tipoSeccion == 0)
+                                <input type="hidden" name="cobrador" value="{{ $filtroCobrador }}">
+                            @endif
+                            <div class="input-group input-group-sm shadow-sm rounded-3">
+                                <input type="text" name="buscar" value="{{ $buscar ?? request('buscar') }}" class="form-control" placeholder="Folio, cliente, vendedor o cobrador...">                                <button class="btn btn-primary" type="submit"><i class="bi bi-search"></i></button>
+                                @if(!empty($buscar ?? request('buscar')))
+                                    <a href="{{ route('abonos.index', ['tipo' => $tipoAbono, 'Dia' => $dia, 'cobrador' => $filtroCobrador]) }}" class="btn btn-outline-secondary" title="Limpiar">
+                                        <i class="bi bi-x-lg"></i>
+                                    </a>
+                                @endif
+                            </div>
+                        </form>
                     </div>
                     
+                    {{-- Filtro por Día --}}
                     <div class="col-sm-3 col-md-4">
                         <form action="{{ route('abonos.index') }}" method="GET" class="d-flex gap-1">
                             <input type="hidden" name="tipo" value="{{ $tipoAbono }}">
+                            <input type="hidden" name="buscar" value="{{ $buscar ?? request('buscar') }}">
+                            @if($tipoSeccion == 0)
+                                <input type="hidden" name="cobrador" value="{{ $filtroCobrador }}">
+                            @endif
                             <select name="Dia" class="form-select form-select-sm shadow-sm" required>
                                 <option value="">Cambiar Día</option>
                                 <option value="Todos" {{ $dia == 'Todos' ? 'selected' : '' }}>Todos</option>
@@ -54,11 +74,13 @@
                         </form>
                     </div>
 
+                    {{-- Filtro por Cobrador (solo Admin) --}}
                     @if($tipoSeccion == 0)
                         <div class="col-sm-4 col-md-4">
                             <form action="{{ route('abonos.index') }}" method="GET" class="d-flex gap-1">
                                 <input type="hidden" name="tipo" value="{{ $tipoAbono }}">
                                 <input type="hidden" name="Dia" value="{{ $dia }}">
+                                <input type="hidden" name="buscar" value="{{ $buscar ?? request('buscar') }}">
                                 <select name="cobrador" class="form-select form-select-sm shadow-sm" required>
                                     <option value="">Filtrar Cobrador</option>
                                     <option value="Todos" {{ (string)$filtroCobrador === '0' || $filtroCobrador === 'Todos' ? 'selected' : '' }}>Ver Todos</option>
@@ -81,7 +103,7 @@
         </div>
     </div>
 
-    <!-- Tabla Principal Conectada a DataTables -->
+    <!-- Tabla Principal con Paginación en Servidor -->
     <div class="card border-0 shadow-sm rounded-4 bg-white">
         <div class="card-body p-2 p-md-3">
             <div class="table-responsive-scroll">
@@ -105,7 +127,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach($ventas as $row)
+                        @forelse($ventas as $row)
                             @php
                                 $rowObj = is_array($row) ? (object) $row : $row;
                             @endphp
@@ -147,55 +169,27 @@
                                     </td>
                                 </tr>
                             @endif
-                        @endforeach
+                        @empty
+                            <tr>
+                                <td colspan="14" class="text-center text-muted py-4">
+                                    No se encontraron ventas pendientes con los filtros seleccionados.
+                                </td>
+                            </tr>
+                        @endforelse
                     </tbody>
                 </table>
             </div>
-            <div class="d-flex justify-content-between align-items-center flex-wrap mt-3 px-2" id="paginacionDivInterno"></div>
+
+            <div class="d-flex justify-content-between align-items-center flex-wrap mt-3 px-2 gap-2" id="paginacionDivInterno">
+                <div class="small text-muted">
+                    Mostrando {{ $ventas->firstItem() ?? 0 }} a {{ $ventas->lastItem() ?? 0 }} de {{ $ventas->total() }} registros
+                </div>
+                <div>
+                    {{ $ventas->links() }}
+                </div>
+            </div>
         </div>
     </div>
 </div>
 
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="https://cdn.datatables.net/2.2.1/js/dataTables.js"></script>
-<script src="https://cdn.datatables.net/2.2.1/js/dataTables.bootstrap5.js"></script>
-
-<script>
-    var $j = jQuery.noConflict();
-    $j.fn.dataTable.ext.errMode = 'none';
-
-    $j(document).ready(function() {
-        var table = $j('#tablaAbonosGlobal').DataTable({
-            "pageLength": 15,
-            "order": [[0, "desc"]],
-            "deferRender": true,
-            "language": {
-                "info": "Mostrando _START_ a _END_ de _TOTAL_ registros",
-                "infoEmpty": "Mostrando 0 a 0 de 0 registros",
-                "infoFiltered": "(filtrado de _MAX_ registros totales)",
-                "zeroRecords": "No se encontraron resultados",
-                "paginate": {
-                    "first": "Primero",
-                    "last": "Último",
-                    "next": "Siguiente",
-                    "previous": "Anterior"
-                }
-            },
-            "dom": 'rt<"d-flex justify-content-between align-items-center w-100 flex-wrap"ip>',
-            "initComplete": function() {
-                $j('.dt-paging, .dt-info').appendTo('#paginacionDivInterno');
-            }
-        });
-
-        // Debounce de 250ms para que el buscador no trabe al escribir rápido
-        var searchTimer;
-        $j('#buscadorGeneralInput').on('keyup', function() {
-            var val = this.value;
-            clearTimeout(searchTimer);
-            searchTimer = setTimeout(function() {
-                table.search(val).draw();
-            }, 250);
-        });
-    });
-</script>
 @endsection

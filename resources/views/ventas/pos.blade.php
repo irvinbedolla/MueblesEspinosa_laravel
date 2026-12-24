@@ -5,7 +5,7 @@
 @section('content')
 @php
     $esAdminPOS          = auth()->user()->isAdmin();
-    $puedeCambiarFecha   = auth()->user()->tienePermiso('pos.change_date');
+    $puedeCambiarFecha   = $esAdminPOS;
     $puedeDescontarPOS   = auth()->user()->tienePermiso('pos.discount');
     $puedeCrearCliente   = auth()->user()->tienePermiso('clientes.create');
     $puedeEliminarVenta  = auth()->user()->tienePermiso('ventas.delete');
@@ -161,7 +161,13 @@
                             Anticipo <i class="bi bi-pencil-fill text-success ms-1"></i>
                         </small>
                         <input type="hidden" id="anticipo" name="anticipo" value="{{ $anticipoInit }}">
+                        @if($esAdminPOS)
+                            <input type="hidden" id="input_fecha_anticipo" name="fecha_anticipo" value="{{ $fechaVentaInit }}">
+                        @endif
                         <span class="fw-bold text-success d-block text-nowrap mt-1 small" id="lbl_anticipo">${{ $anticipoInit > 0 ? number_format($anticipoInit, 2) : '0.00' }}</span>
+                        @if($esAdminPOS)
+                            <small class="text-muted extra-small text-nowrap" id="lbl_fecha_anticipo" style="{{ $anticipoInit > 0 ? '' : 'display:none;' }}"></small>
+                        @endif
                     </div>
                 </div>
 
@@ -407,7 +413,18 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body py-3">
+                <label class="form-label small fw-bold text-muted">Enganche ($)</label>
                 <input type="number" step="0.01" id="temp_anticipo" class="form-control rounded-3 fw-bold text-success" value="{{ $anticipoInit }}" min="0">
+
+                @if($esAdminPOS)
+                    <div class="mt-3" id="box_fecha_anticipo">
+                        <label class="form-label small fw-bold text-muted">
+                            <i class="bi bi-calendar-event text-primary me-1"></i> Fecha del Enganche / 1er Abono
+                        </label>
+                        <input type="date" id="temp_fecha_anticipo" class="form-control rounded-3" value="{{ $fechaVentaInit }}">
+                    </div>
+                @endif
+
                 <button type="button" class="btn btn-success btn-sm rounded-pill w-100 fw-bold mt-3" onclick="setAnticipo()">Aplicar Anticipo</button>
             </div>
         </div>
@@ -800,12 +817,37 @@
     }
 
     function setAnticipo() {
-        const val = parseFloat(document.getElementById('temp_anticipo').value) || 0;
-        document.getElementById('anticipo').value = val;
-        document.getElementById('lbl_anticipo').innerText = formatoMoneda(val);
-        cerrarModal('modalAnticipo');
-        calcularTotales();
+    const val = parseFloat(document.getElementById('temp_anticipo').value) || 0;
+    document.getElementById('anticipo').value = val;
+    document.getElementById('lbl_anticipo').innerText = formatoMoneda(val);
+
+    // Solo existe para el Administrador
+    const inputFechaAnt = document.getElementById('temp_fecha_anticipo');
+    const hiddenFechaAnt = document.getElementById('input_fecha_anticipo');
+    const lblFechaAnt = document.getElementById('lbl_fecha_anticipo');
+
+    if (inputFechaAnt && hiddenFechaAnt) {
+        if (val > 0 && !inputFechaAnt.value) {
+            alert('⚠️ Selecciona la fecha del enganche / primer abono.');
+            inputFechaAnt.focus();
+            return;
+        }
+        hiddenFechaAnt.value = inputFechaAnt.value;
+
+        if (lblFechaAnt) {
+            if (val > 0 && inputFechaAnt.value) {
+                const p = inputFechaAnt.value.split('-');
+                lblFechaAnt.innerText = `Fecha: ${p[2]}/${p[1]}/${p[0]}`;
+                lblFechaAnt.style.display = 'block';
+            } else {
+                lblFechaAnt.style.display = 'none';
+            }
+        }
     }
+
+    cerrarModal('modalAnticipo');
+    calcularTotales();
+}
 
     function setCliente(id, nombre) {
         document.getElementById('input_cliente_id').value = id;
@@ -1486,7 +1528,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         alternarTipoVenta();
-        articulosFiltrados = [...articulosDB];
+        articulosFiltrados = articulosDB.filter(art => (parseInt(art.stock_vendedor, 10) || 0) > 0);
         renderizarTablaCatalogoModal();
     });
 </script>

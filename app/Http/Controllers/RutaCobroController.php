@@ -434,13 +434,11 @@ class RutaCobroController extends Controller
                 }
 
                 if ($montoAbono > 0 && $statusItem === 'Cobrado') {
-                    // CANDADO ANTI-DUPLICADOS EN SERVIDOR:
-                    // 1. Mismo offline_uuid ya registrado anteriormente (sin límite de tiempo)
-                    // 2. O ya existe un abono registrado para esta misma venta en la misma fecha (desde Web o Móvil)
+                    // CANDADO ANTI-DUPLICADOS EN SERVIDOR
                     $yaExisteAbono = DB::table('abonos')
                         ->where(function ($q) use ($ventaId, $venta) {
                             $q->where('venta_id', (string) $venta->id)
-                              ->orWhere('a_venta', (string) $venta->id);
+                            ->orWhere('a_venta', (string) $venta->id);
                             if (!empty($venta->venta_id_legacy)) {
                                 $q->orWhere('a_venta', (string) $venta->venta_id_legacy);
                             }
@@ -448,7 +446,7 @@ class RutaCobroController extends Controller
                         ->where(function ($q) use ($offlineUuid, $fechaSoloFecha) {
                             if ($offlineUuid !== '') {
                                 $q->where('observaciones', 'like', "%[REF:{$offlineUuid}]%")
-                                  ->orWhereDate('a_fecha', $fechaSoloFecha);
+                                ->orWhereDate('a_fecha', $fechaSoloFecha);
                             } else {
                                 $q->whereDate('a_fecha', $fechaSoloFecha);
                             }
@@ -491,22 +489,37 @@ class RutaCobroController extends Controller
                         'updated_at'    => now(),
                     ]);
 
-                    $venta->saldo_restante = max(0, round($saldoActual - $montoRealAplicar, 2));
-                    if ($venta->saldo_restante <= 0) {
-                        $venta->status = 'Pagado';
-                        $venta->fecha_proximo_pago = null;
+                    // Actualizar saldo, fechas (proximo y final), dia_semana y limpiar nota_cobranza
+                    $nuevoSaldo = max(0, round($saldoActual - $montoRealAplicar, 2));
+
+                    $updateVenta = [
+                        'saldo_restante' => $nuevoSaldo,
+                        'nota_cobranza'  => null,
+                        'updated_at'     => now(),
+                    ];
+
+                    if ($nuevoSaldo <= 0) {
+                        $updateVenta['status'] = 'Pagado';
+                        $updateVenta['fecha_proximo_pago'] = null;
                         if (Schema::hasColumn('ventas', 'fecha_final_pago')) {
-                            $venta->fecha_final_pago = null;
+                            $updateVenta['fecha_final_pago'] = null;
                         }
                     } else {
                         $dias = max(1, (int) ($venta->frecuencia_dias ?? 7));
                         $nuevaFecha = Carbon::parse($fechaSoloFecha)->addDays($dias)->format('Y-m-d');
-                        $venta->fecha_proximo_pago = $nuevaFecha;
+                        $diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+                        $nuevoDia = $diasSemana[Carbon::parse($nuevaFecha)->dayOfWeek];
+
+                        $updateVenta['fecha_proximo_pago'] = $nuevaFecha;
                         if (Schema::hasColumn('ventas', 'fecha_final_pago')) {
-                            $venta->fecha_final_pago = $nuevaFecha;
+                            $updateVenta['fecha_final_pago'] = $nuevaFecha;
+                        }
+                        if (Schema::hasColumn('ventas', 'dia_semana')) {
+                            $updateVenta['dia_semana'] = $nuevoDia;
                         }
                     }
-                    $venta->save();
+
+                    DB::table('ventas')->where('id', $venta->id)->update($updateVenta);
                 }
 
                 if (!empty($detalleId)) {
