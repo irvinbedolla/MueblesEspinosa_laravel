@@ -404,6 +404,72 @@ class VentaController extends Controller
             $query->whereRaw("DATE(v.fecha_venta) <= ?", [$fFin]);
         }
 
+        // 3.5 CALCULAR RESUMEN DINÁMICO SOBRE TODOS LOS FILTROS ACTIVOS (ANTES DE PAGINAR)
+        $resumenQuery = (clone $query)->cloneWithout(['columns', 'orders', 'limit', 'offset']);
+
+        if (!in_array($filtro, ['Eliminar', 'V_ELIMINADAS'])) {
+            $resumenQuery->where('v.status', '!=', 'Eliminar');
+        }
+
+        $totalesPorTipo = (clone $resumenQuery)
+            ->selectRaw("
+                COUNT(*) as total_ventas,
+                COALESCE(SUM(v.total), 0) as gran_total,
+                COALESCE(SUM(CASE WHEN v.tipo_venta = 'Contado' THEN 1 ELSE 0 END), 0) as contado_qty,
+                COALESCE(SUM(CASE WHEN v.tipo_venta = 'Contado' THEN v.total ELSE 0 END), 0) as contado_total,
+                COALESCE(SUM(CASE WHEN v.tipo_venta = 'Contado' THEN GREATEST(0, v.total - COALESCE(v.saldo_restante, 0)) ELSE 0 END), 0) as contado_cobrado,
+                COALESCE(SUM(CASE WHEN v.tipo_venta = 'Credito' THEN 1 ELSE 0 END), 0) as credito_qty,
+                COALESCE(SUM(CASE WHEN v.tipo_venta = 'Credito' THEN v.total ELSE 0 END), 0) as credito_total,
+                COALESCE(SUM(CASE WHEN v.tipo_venta = 'Credito' THEN GREATEST(0, v.total - COALESCE(v.saldo_restante, v.total)) ELSE 0 END), 0) as credito_abonado,
+                COALESCE(SUM(CASE WHEN v.tipo_venta = 'Credito' THEN COALESCE(v.saldo_restante, 0) ELSE 0 END), 0) as credito_restante,
+                COALESCE(SUM(GREATEST(0, v.total - COALESCE(v.saldo_restante, v.total))), 0) as total_cobrado,
+                COALESCE(SUM(COALESCE(v.saldo_restante, 0)), 0) as total_restante,
+                COALESCE(SUM(CASE WHEN COALESCE(v.venta_porcentaje, 0) > 0 THEN v.venta_porcentaje ELSE ROUND((COALESCE(v.porcentaje, 5) * v.total) / 100, 2) END), 0) as total_comision
+            ")
+            ->first();
+
+        $formasPago = (clone $resumenQuery)
+            ->selectRaw("v.forma_pago as forma, COALESCE(SUM(v.total), 0) as total")
+            ->groupBy('v.forma_pago')
+            ->get();
+
+        $efectivo      = 0.0;
+        $tarjeta       = 0.0;
+        $transferencia = 0.0;
+
+        foreach ($formasPago as $item) {
+            $clave = mb_strtolower(trim((string) ($item->forma ?? '')));
+            $monto = floatval($item->total ?? 0);
+
+            if (str_contains($clave, 'transfer')) {
+                $transferencia += $monto;
+            } elseif (str_contains($clave, 'tarjet') || str_contains($clave, 'credito') || str_contains($clave, 'debito')) {
+                $tarjeta += $monto;
+            } else {
+                $efectivo += $monto;
+            }
+        }
+
+
+        $resumen = [
+            'total_ventas'     => (int) ($totalesPorTipo->total_ventas ?? 0),
+            'gran_total'       => (float) ($totalesPorTipo->gran_total ?? 0),
+            'contado_qty'      => (int) ($totalesPorTipo->contado_qty ?? 0),
+            'contado_total'    => (float) ($totalesPorTipo->contado_total ?? 0),
+            'contado_cobrado'  => (float) ($totalesPorTipo->contado_cobrado ?? 0),
+            'credito_qty'      => (int) ($totalesPorTipo->credito_qty ?? 0),
+            'credito_total'    => (float) ($totalesPorTipo->credito_total ?? 0),
+            'credito_abonado'  => (float) ($totalesPorTipo->credito_abonado ?? 0),
+            'credito_restante' => (float) ($totalesPorTipo->credito_restante ?? 0),
+            'total_cobrado'    => (float) ($totalesPorTipo->total_cobrado ?? 0),
+            'total_restante'   => (float) ($totalesPorTipo->total_restante ?? 0),
+            'total_comision'   => (float) ($totalesPorTipo->total_comision ?? 0),
+            'efectivo'         => $efectivo,
+            'tarjeta'          => $tarjeta,
+            'transferencia'    => $transferencia,
+            'total_formas'     => $efectivo + $tarjeta + $transferencia,
+        ];
+
         // Obtener la paginación de la base de datos
         $ventasPaginadas = $query->paginate($porPagina)->appends($request->all());
 
@@ -445,7 +511,7 @@ class VentaController extends Controller
         // Reemplazar los items en la paginador original
         $ventas = $ventasPaginadas->setCollection($itemsTransformados);
 
-        return view('ventas.index', compact('ventas', 'filtro', 'busqueda'));
+        return view('ventas.index', compact('ventas', 'filtro', 'busqueda', 'resumen'));
     }
 
     /**
